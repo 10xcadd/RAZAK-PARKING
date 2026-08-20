@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>RMWA Tenant Parking</title>
+<link rel="manifest" href="./manifest.json" />
+<link rel="icon" href="./icon-192.png" />
+<link rel="apple-touch-icon" href="./icon-192.png" />
+<meta name="theme-color" content="#c1272d" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+  :root{
+    --red:#c1272d;
+    --red-dark:#8f1a1f;
+    --black:#161412;
+    --white:#ffffff;
+    --bg:#f4f0ea;
+    --card:#ffffff;
+    --line:#e6ded3;
+    --muted:#7a7267;
+    --ok:#2e7d32;
+    --ok-bg:#eaf5ea;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--black);font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;}
+  h1,h2,h3,.brand,.eyebrow,label,.th{font-family:'Oswald',sans-serif;}
+
+  /* ---------- Login ---------- */
+  #loginScreen{min-height:100vh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:22px;padding:24px;}
+  #loginScreen img{width:120px;height:120px;border-radius:50%;box-shadow:0 6px 22px rgba(0,0,0,.18);}
+  .loginCard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px;width:100%;max-width:340px;box-shadow:0 10px 30px rgba(20,15,10,.06);}
+  .loginCard h2{margin:0 0 4px;font-size:20px;letter-spacing:.3px;color:var(--black);text-transform:uppercase;}
+  .loginCard p{margin:0 0 20px;color:var(--muted);font-size:13px;}
+  .loginCard input{width:100%;padding:12px 14px;margin-bottom:12px;border:1.5px solid var(--line);border-radius:9px;font-size:15px;font-family:'Inter',sans-serif;}
+  .loginCard input:focus{outline:none;border-color:var(--red);}
+  .btnPrimary{width:100%;background:var(--red);color:#fff;border:none;padding:13px;border-radius:9px;font-family:'Oswald',sans-serif;font-size:15px;letter-spacing:.5px;text-transform:uppercase;font-weight:600;cursor:pointer;transition:background .15s;}
+  .btnPrimary:hover{background:var(--red-dark);}
+  .loginError{color:var(--red-dark);font-size:13px;margin-top:10px;min-height:16px;}
+
+  /* ---------- App shell ---------- */
+  #app{display:none;max-width:1080px;margin:0 auto;padding:0 16px 60px;}
+  header.top{display:flex;align-items:center;gap:14px;padding:18px 4px 16px;position:sticky;top:0;background:var(--bg);z-index:20;border-bottom:2px solid var(--black);}
+  header.top img{width:52px;height:52px;border-radius:50%;flex-shrink:0;}
+  header.top .titles{flex:1;min-width:0;}
+  header.top .brand{font-size:15px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--black);line-height:1.25;}
+  header.top .sub{font-size:11.5px;color:var(--muted);letter-spacing:.3px;text-transform:uppercase;}
+  #logoutBtn{background:none;border:1.5px solid var(--line);color:var(--muted);border-radius:8px;padding:7px 12px;font-size:12px;font-family:'Inter';cursor:pointer;}
+  #logoutBtn:hover{border-color:var(--red);color:var(--red);}
+
+  .tabs{display:flex;gap:6px;margin:16px 0;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:4px;}
+  .tab{flex:1;text-align:center;padding:10px 8px;border-radius:8px;cursor:pointer;font-family:'Oswald';font-size:13px;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);font-weight:500;transition:all .15s;}
+  .tab.active{background:var(--red);color:#fff;}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px;box-shadow:0 2px 10px rgba(20,15,10,.04);}
+  .card h2{margin:0 0 16px;font-size:16px;letter-spacing:.4px;text-transform:uppercase;color:var(--black);display:flex;align-items:center;gap:10px;}
+  .srBadge{display:inline-flex;align-items:center;justify-content:center;background:var(--red);color:#fff;border-radius:50%;width:30px;height:30px;font-size:13px;font-weight:700;flex-shrink:0;border:2px solid var(--black);}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  @media(max-width:560px){.grid{grid-template-columns:1fr;}}
+  .field{display:flex;flex-direction:column;gap:5px;}
+  .field.full{grid-column:1/-1;}
+  .field label{font-size:11.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);font-weight:500;}
+  .field input, .field select{padding:11px 12px;border:1.5px solid var(--line);border-radius:8px;font-size:14.5px;font-family:'Inter';background:#fff;color:var(--black);}
+  .field input:focus, .field select:focus{outline:none;border-color:var(--red);}
+  .field .req{color:var(--red);}
+  .srRow{display:flex;gap:8px;align-items:center;}
+  .srRow input{flex:1;}
+  .iconBtn{border:1.5px solid var(--line);background:#fff;border-radius:8px;width:42px;height:42px;flex-shrink:0;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;}
+  .iconBtn:hover{border-color:var(--red);}
+
+  .actionsRow{display:flex;gap:10px;margin-top:18px;}
+  .btnSecondary{background:#fff;border:1.5px solid var(--line);color:var(--black);padding:12px 18px;border-radius:9px;font-family:'Oswald';font-size:14px;letter-spacing:.4px;text-transform:uppercase;cursor:pointer;}
+  .actionsRow .btnPrimary{width:auto;flex:1;}
+
+  .successBox{margin-top:16px;background:var(--ok-bg);border:1.5px solid #b9dcb9;border-radius:10px;padding:14px;display:none;}
+  .successBox.show{display:block;}
+  .successBox .msg{font-size:14px;color:var(--ok);font-weight:600;margin-bottom:10px;}
+  .waBtn{display:inline-flex;align-items:center;gap:8px;background:#25D366;color:#fff;border:none;padding:10px 16px;border-radius:8px;font-family:'Inter';font-weight:600;font-size:13.5px;cursor:pointer;text-decoration:none;}
+
+  /* ---------- Records ---------- */
+  .filterBar{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;}
+  .filterBar input[type=text]{flex:2;min-width:160px;padding:11px 12px;border:1.5px solid var(--line);border-radius:8px;font-size:14px;font-family:'Inter';}
+  .filterBar select{flex:1;min-width:140px;padding:11px 12px;border:1.5px solid var(--line);border-radius:8px;font-size:14px;font-family:'Inter';background:#fff;}
+  .filterBar input:focus, .filterBar select:focus{outline:none;border-color:var(--red);}
+  .exportBtn{background:var(--black);color:#fff;border:none;padding:11px 16px;border-radius:8px;font-family:'Oswald';font-size:12.5px;letter-spacing:.4px;text-transform:uppercase;cursor:pointer;white-space:nowrap;}
+  .exportBtn:hover{background:#000;}
+  .countLine{font-size:12.5px;color:var(--muted);margin-bottom:10px;}
+
+  .tableWrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:920px;}
+  thead th{background:var(--black);color:#fff;text-align:left;padding:10px 12px;font-family:'Oswald';font-weight:500;letter-spacing:.3px;text-transform:uppercase;font-size:11.5px;position:sticky;top:0;}
+  tbody td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;}
+  tbody tr:hover{background:#faf7f2;}
+  .pill{display:inline-block;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:600;letter-spacing:.2px;}
+  .pill.owned{background:#eef2fb;color:#2a4d8f;}
+  .pill.rented{background:#fdf0e4;color:#a35b12;}
+  .rowActions{display:flex;gap:6px;}
+  .miniBtn{border:none;background:none;cursor:pointer;font-size:15px;padding:4px 6px;border-radius:6px;}
+  .miniBtn:hover{background:var(--line);}
+  .emptyState{text-align:center;padding:40px 20px;color:var(--muted);font-size:14px;}
+
+  /* Modal */
+  .modalOverlay{position:fixed;inset:0;background:rgba(20,15,10,.55);display:none;align-items:center;justify-content:center;z-index:100;padding:16px;}
+  .modalOverlay.show{display:flex;}
+  .modalBox{background:#fff;border-radius:14px;padding:22px;max-width:420px;width:100%;}
+  .modalBox h3{margin:0 0 6px;font-size:16px;text-transform:uppercase;letter-spacing:.4px;}
+  .modalBox p{margin:0 0 14px;color:var(--muted);font-size:13px;}
+  .modalBox textarea{width:100%;min-height:110px;padding:11px;border:1.5px solid var(--line);border-radius:8px;font-family:'Inter';font-size:13.5px;resize:vertical;}
+  .modalActions{display:flex;gap:10px;margin-top:14px;}
+  .modalActions button{flex:1;padding:11px;border-radius:8px;border:none;font-family:'Oswald';font-size:13px;letter-spacing:.3px;text-transform:uppercase;cursor:pointer;}
+  .cancelBtn{background:#eee;color:var(--black);}
+  .confirmBtn{background:var(--red);color:#fff;}
+  .deleteConfirmBtn{background:var(--red-dark);color:#fff;}
+
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--black);color:#fff;padding:12px 20px;border-radius:30px;font-size:13.5px;z-index:200;display:none;box-shadow:0 8px 24px rgba(0,0,0,.3);}
+  .toast.show{display:block;}
+</style>
+</head>
+<body>
+
+<!-- ================= LOGIN ================= -->
+<div id="loginScreen">
+  <img src="./logo.png" alt="RMWA logo" />
+  <div class="loginCard">
+    <h2>Admin Login</h2>
+    <p>Razak Manzil Welfare Association — Tenant Parking</p>
+    <input type="email" id="loginEmail" placeholder="Email" autocomplete="username" />
+    <input type="password" id="loginPassword" placeholder="Password" autocomplete="current-password" />
+    <button class="btnPrimary" id="loginBtn">Login</button>
+    <div class="loginError" id="loginError"></div>
+  </div>
+</div>
+
+<!-- ================= APP ================= -->
+<div id="app">
+  <header class="top">
+    <img src="./logo.png" alt="logo" />
+    <div class="titles">
+      <div class="brand">Razak Manzil Welfare Assoc.</div>
+      <div class="sub">Tenant Parking Register</div>
+    </div>
+    <button id="logoutBtn">Logout</button>
+  </header>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="new">+ New Entry</div>
+    <div class="tab" data-tab="records">Records</div>
+  </div>
+
+  <!-- ---------------- NEW ENTRY TAB ---------------- -->
+  <section id="tab-new">
+    <div class="card">
+      <h2><span class="srBadge" id="srBadgePreview">--</span> New Parking Registration</h2>
+      <div class="grid">
+        <div class="field">
+          <label>Sr. No <span class="req">*</span></label>
+          <div class="srRow">
+            <input type="number" id="f_srNo" />
+            <button class="iconBtn" id="refreshSrBtn" title="Fetch next Sr No">↻</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Date <span class="req">*</span></label>
+          <input type="date" id="f_date" />
+        </div>
+        <div class="field full">
+          <label>Tenant Name <span class="req">*</span></label>
+          <input type="text" id="f_name" placeholder="Full name" />
+        </div>
+        <div class="field">
+          <label>Building <span class="req">*</span></label>
+          <select id="f_building">
+            <option value="">Select building</option>
+            <option value="128/Razak Manzil">128 / Razak Manzil</option>
+            <option value="137/Dilawar Mansion">137 / Dilawar Mansion</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Ownership <span class="req">*</span></label>
+          <select id="f_ownership">
+            <option value="">Select</option>
+            <option value="Owned">Owned</option>
+            <option value="Rented">Rented</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Floor <span class="req">*</span></label>
+          <input type="text" id="f_floor" placeholder="e.g. 3rd Floor" />
+        </div>
+        <div class="field">
+          <label>Room No. <span class="req">*</span></label>
+          <input type="text" id="f_room" placeholder="e.g. 12" />
+        </div>
+        <div class="field full">
+          <label>Vehicle Number <span class="req">*</span></label>
+          <input type="text" id="f_vehicle" placeholder="e.g. MH01AB1234" style="text-transform:uppercase;" />
+        </div>
+        <div class="field">
+          <label>Paid By <span style="text-transform:none;">(optional)</span></label>
+          <select id="f_paidBy">
+            <option value="">Not specified</option>
+            <option value="Cash">Cash</option>
+            <option value="GPay">GPay</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Mobile Number <span style="text-transform:none;">(optional, for WhatsApp)</span></label>
+          <input type="tel" id="f_phone" placeholder="10-digit number" maxlength="10" />
+        </div>
+      </div>
+
+      <div class="actionsRow">
+        <button class="btnSecondary" id="resetBtn">Clear</button>
+        <button class="btnPrimary" id="saveBtn">Save Registration</button>
+      </div>
+
+      <div class="successBox" id="successBox">
+        <div class="msg" id="successMsg">✓ Saved successfully</div>
+        <button class="waBtn" id="waSendBtn" style="display:none;">📱 Send WhatsApp Confirmation</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ---------------- RECORDS TAB ---------------- -->
+  <section id="tab-records" style="display:none;">
+    <div class="card">
+      <h2>All Registrations</h2>
+      <div class="filterBar">
+        <input type="text" id="searchInput" placeholder="Search name, vehicle no, room no..." />
+        <select id="buildingFilter">
+          <option value="">All Buildings</option>
+          <option value="128/Razak Manzil">128 / Razak Manzil</option>
+          <option value="137/Dilawar Mansion">137 / Dilawar Mansion</option>
+        </select>
+        <button class="exportBtn" id="exportBtn">⬇ Export Excel</button>
+      </div>
+      <div class="countLine" id="countLine">0 records</div>
+      <div class="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Sr</th><th>Date</th><th>Name</th><th>Building</th><th>Floor/Room</th>
+              <th>Vehicle No.</th><th>Own.</th><th>Paid By</th><th>Phone</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="recordsBody"></tbody>
+        </table>
+        <div class="emptyState" id="emptyState" style="display:none;">No registrations yet. Add one from the "New Entry" tab.</div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ---------------- WHATSAPP MESSAGE MODAL ---------------- -->
+<div class="modalOverlay" id="waModal">
+  <div class="modalBox">
+    <h3>WhatsApp Confirmation</h3>
+    <p>Edit the message if needed, then send. Opens WhatsApp with this pre-filled.</p>
+    <textarea id="waMessageText"></textarea>
+    <div class="modalActions">
+      <button class="cancelBtn" id="waCancelBtn">Cancel</button>
+      <button class="confirmBtn" id="waConfirmBtn">Open WhatsApp</button>
+    </div>
+  </div>
+</div>
+
+<!-- ---------------- DELETE CONFIRM MODAL ---------------- -->
+<div class="modalOverlay" id="deleteModal">
+  <div class="modalBox">
+    <h3>Delete Entry</h3>
+    <p id="deleteModalText">Are you sure you want to delete this registration? This cannot be undone.</p>
+    <div class="modalActions">
+      <button class="cancelBtn" id="deleteCancelBtn">Cancel</button>
+      <button class="deleteConfirmBtn" id="deleteConfirmBtn">Delete</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- ================= FIREBASE ================= -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+import {
+  getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut
+} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+import {
+  getFirestore, collection, doc, addDoc, updateDoc, deleteDoc,
+  getDocs, getDoc, setDoc, runTransaction, query, orderBy, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+
+/* ======================================================================
+   >>> STEP 1: PASTE YOUR FIREBASE CONFIG HERE <<<
+   Firebase Console -> Project Settings -> General -> Your apps -> Web app
+   ====================================================================== */
+const firebaseConfig = {
+  apiKey: "AIzaSyB3rs1e_H86w2A2_SWfee1EdI3zkkvFSyg",
+  authDomain: "razak-parking.firebaseapp.com",
+  projectId: "razak-parking",
+  storageBucket: "razak-parking.firebasestorage.app",
+  messagingSenderId: "282920798580",
+  appId: "1:282920798580:web:425d93dd64ea9ae25f4421"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const COLLECTION = "parkingRegistrations";
+const COUNTER_DOC = "meta/srCounter";
+
+/* ---------------- Auth ---------------- */
+const loginScreen = document.getElementById('loginScreen');
+const appDiv = document.getElementById('app');
+const loginError = document.getElementById('loginError');
+
+document.getElementById('loginBtn').addEventListener('click', doLogin);
+document.getElementById('loginPassword').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
+
+function doLogin(){
+  const email = document.getElementById('loginEmail').value.trim();
+  const pw = document.getElementById('loginPassword').value;
+  loginError.textContent = '';
+  if(!email || !pw){ loginError.textContent = 'Enter email and password.'; return; }
+  signInWithEmailAndPassword(auth, email, pw)
+    .catch(err => { loginError.textContent = 'Login failed: ' + err.message; });
+}
+
+document.getElementById('logoutBtn').addEventListener('click', () => signOut(auth));
+
+onAuthStateChanged(auth, (user) => {
+  if(user){
+    loginScreen.style.display = 'none';
+    appDiv.style.display = 'block';
+    initApp();
+  } else {
+    loginScreen.style.display = 'flex';
+    appDiv.style.display = 'none';
+  }
+});
+
+/* ---------------- Tabs ---------------- */
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    const name = tab.dataset.tab;
+    document.getElementById('tab-new').style.display = name === 'new' ? 'block' : 'none';
+    document.getElementById('tab-records').style.display = name === 'records' ? 'block' : 'none';
+    if(name === 'records') loadRecords();
+  });
+});
+
+/* ---------------- Toast ---------------- */
+let toastTimer;
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* ---------------- App init (runs once logged in) ---------------- */
+let allRecords = [];
+let appInited = false;
+
+function initApp(){
+  if(appInited) return;
+  appInited = true;
+
+  document.getElementById('f_date').valueAsDate = new Date();
+  fetchNextSrNo();
+
+  document.getElementById('refreshSrBtn').addEventListener('click', fetchNextSrNo);
+  document.getElementById('resetBtn').addEventListener('click', resetForm);
+  document.getElementById('saveBtn').addEventListener('click', saveRegistration);
+  document.getElementById('searchInput').addEventListener('input', renderRecords);
+  document.getElementById('buildingFilter').addEventListener('change', renderRecords);
+  document.getElementById('exportBtn').addEventListener('click', exportExcel);
+
+  document.getElementById('waCancelBtn').addEventListener('click', () => closeModal('waModal'));
+  document.getElementById('deleteCancelBtn').addEventListener('click', () => closeModal('deleteModal'));
+
+  loadRecords();
+}
+
+async function fetchNextSrNo(){
+  try{
+    const snap = await getDoc(doc(db, COUNTER_DOC));
+    const current = snap.exists() ? (snap.data().value || 0) : 0;
+    document.getElementById('f_srNo').value = current + 1;
+    document.getElementById('srBadgePreview').textContent = current + 1;
+  }catch(e){
+    console.error(e);
+  }
+}
+
+document.getElementById('f_srNo').addEventListener('input', (e) => {
+  document.getElementById('srBadgePreview').textContent = e.target.value || '--';
+});
+
+function resetForm(){
+  ['f_name','f_floor','f_room','f_vehicle','f_phone'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('f_building').value = '';
+  document.getElementById('f_ownership').value = '';
+  document.getElementById('f_paidBy').value = '';
+  document.getElementById('f_date').valueAsDate = new Date();
+  document.getElementById('successBox').classList.remove('show');
+  fetchNextSrNo();
+}
+
+async function saveRegistration(){
+  const data = {
+    srNo: parseInt(document.getElementById('f_srNo').value) || null,
+    date: document.getElementById('f_date').value,
+    name: document.getElementById('f_name').value.trim(),
+    building: document.getElementById('f_building').value,
+    ownership: document.getElementById('f_ownership').value,
+    floor: document.getElementById('f_floor').value.trim(),
+    roomNo: document.getElementById('f_room').value.trim(),
+    vehicleNumber: document.getElementById('f_vehicle').value.trim().toUpperCase(),
+    paidBy: document.getElementById('f_paidBy').value,
+    phone: document.getElementById('f_phone').value.trim(),
+  };
+
+  if(!data.srNo || !data.date || !data.name || !data.building || !data.ownership || !data.floor || !data.roomNo || !data.vehicleNumber){
+    showToast('Please fill all required fields (*)');
+    return;
+  }
+
+  const saveBtn = document.getElementById('saveBtn');
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Saving...';
+
+  try{
+    // Atomically bump the counter so two simultaneous entries never collide
+    await runTransaction(db, async (tx) => {
+      const counterRef = doc(db, COUNTER_DOC);
+      const counterSnap = await tx.get(counterRef);
+      const current = counterSnap.exists() ? (counterSnap.data().value || 0) : 0;
+      const nextVal = Math.max(current + 1, data.srNo);
+      tx.set(counterRef, { value: nextVal });
+    });
+
+    await addDoc(collection(db, COLLECTION), { ...data, createdAt: serverTimestamp() });
+
+    document.getElementById('successBox').classList.add('show');
+    document.getElementById('successMsg').textContent = `✓ Saved — Sr No ${data.srNo}`;
+
+    const waBtn = document.getElementById('waSendBtn');
+    if(data.phone){
+      waBtn.style.display = 'inline-flex';
+      waBtn.onclick = () => openWaModal(data);
+    } else {
+      waBtn.style.display = 'none';
+    }
+
+    showToast('Registration saved');
+    loadRecords();
+  }catch(e){
+    console.error(e);
+    showToast('Error saving: ' + e.message);
+  }finally{
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Save Registration';
+  }
+}
+
+/* ---------------- Records ---------------- */
+async function loadRecords(){
+  try{
+    const q = query(collection(db, COLLECTION), orderBy('srNo', 'desc'));
+    const snap = await getDocs(q);
+    allRecords = [];
+    snap.forEach(d => allRecords.push({ id: d.id, ...d.data() }));
+    renderRecords();
+  }catch(e){
+    console.error(e);
+    showToast('Error loading records: ' + e.message);
+  }
+}
+
+function getFiltered(){
+  const search = document.getElementById('searchInput').value.trim().toLowerCase();
+  const building = document.getElementById('buildingFilter').value;
+  return allRecords.filter(r => {
+    const matchesSearch = !search ||
+      (r.name||'').toLowerCase().includes(search) ||
+      (r.vehicleNumber||'').toLowerCase().includes(search) ||
+      (r.roomNo||'').toLowerCase().includes(search);
+    const matchesBuilding = !building || r.building === building;
+    return matchesSearch && matchesBuilding;
+  });
+}
+
+function renderRecords(){
+  const filtered = getFiltered();
+  const body = document.getElementById('recordsBody');
+  const empty = document.getElementById('emptyState');
+  document.getElementById('countLine').textContent = `${filtered.length} record${filtered.length===1?'':'s'}`;
+
+  if(filtered.length === 0){
+    body.innerHTML = '';
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+
+  body.innerHTML = filtered.map(r => `
+    <tr>
+      <td><span class="srBadge" style="width:26px;height:26px;font-size:11.5px;">${r.srNo ?? '-'}</span></td>
+      <td>${formatDate(r.date)}</td>
+      <td>${escapeHtml(r.name)}</td>
+      <td>${escapeHtml(r.building||'')}</td>
+      <td>${escapeHtml(r.floor||'')} / ${escapeHtml(r.roomNo||'')}</td>
+      <td><strong>${escapeHtml(r.vehicleNumber||'')}</strong></td>
+      <td><span class="pill ${r.ownership==='Owned'?'owned':'rented'}">${r.ownership||''}</span></td>
+      <td>${r.paidBy || '—'}</td>
+      <td>${r.phone || '—'}</td>
+      <td>
+        <div class="rowActions">
+          ${r.phone ? `<button class="miniBtn" title="WhatsApp" onclick="window.__waRow('${r.id}')">📱</button>` : ''}
+          <button class="miniBtn" title="Delete" onclick="window.__deleteRow('${r.id}')">🗑</button>
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function formatDate(d){
+  if(!d) return '';
+  const [y,m,day] = d.split('-');
+  return `${day}/${m}/${y}`;
+}
+function escapeHtml(s){
+  return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ---------------- WhatsApp ---------------- */
+let waPendingPhone = '';
+function buildWaMessage(r){
+  return `Dear ${r.name},\n\nYou have been registered for RAZAK MANZIL WELFARE ASSOCIATION - Tenant Parking.\n\nSr. No: ${r.srNo}\nBuilding: ${r.building}\nFloor/Room: ${r.floor} / ${r.roomNo}\nVehicle No: ${r.vehicleNumber}\nStatus: ${r.ownership}${r.paidBy ? `\nPaid By: ${r.paidBy}` : ''}\nDate: ${formatDate(r.date)}\n\nPlease keep this confirmation with you.\n\n- Razak Manzil Welfare Association`;
+}
+
+function openWaModal(r){
+  waPendingPhone = r.phone;
+  document.getElementById('waMessageText').value = buildWaMessage(r);
+  document.getElementById('waModal').classList.add('show');
+}
+
+document.getElementById('waConfirmBtn').addEventListener('click', () => {
+  const text = document.getElementById('waMessageText').value;
+  let phone = waPendingPhone.replace(/\D/g,'');
+  if(phone.length === 10) phone = '91' + phone;
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
+  closeModal('waModal');
+});
+
+window.__waRow = (id) => {
+  const r = allRecords.find(x => x.id === id);
+  if(r) openWaModal(r);
+};
+
+/* ---------------- Delete ---------------- */
+let pendingDeleteId = null;
+window.__deleteRow = (id) => {
+  pendingDeleteId = id;
+  document.getElementById('deleteModal').classList.add('show');
+};
+document.getElementById('deleteConfirmBtn').addEventListener('click', async () => {
+  if(!pendingDeleteId) return;
+  try{
+    await deleteDoc(doc(db, COLLECTION, pendingDeleteId));
+    showToast('Entry deleted');
+    closeModal('deleteModal');
+    loadRecords();
+  }catch(e){
+    showToast('Error deleting: ' + e.message);
+  }
+});
+
+function closeModal(id){
+  document.getElementById(id).classList.remove('show');
+}
+
+/* ---------------- Excel Export ---------------- */
+function exportExcel(){
+  const filtered = getFiltered();
+  if(filtered.length === 0){ showToast('No records to export'); return; }
+  const rows = filtered.map(r => ({
+    'Sr No': r.srNo,
+    'Date': formatDate(r.date),
+    'Name': r.name,
+    'Building': r.building,
+    'Floor': r.floor,
+    'Room No': r.roomNo,
+    'Vehicle Number': r.vehicleNumber,
+    'Ownership': r.ownership,
+    'Paid By': r.paidBy || '',
+    'Phone': r.phone || ''
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [{wch:6},{wch:11},{wch:20},{wch:20},{wch:10},{wch:9},{wch:16},{wch:10},{wch:9},{wch:13}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Registrations');
+  const dateStr = new Date().toISOString().slice(0,10);
+  XLSX.writeFile(wb, `RMWA_Parking_${dateStr}.xlsx`);
+}
+
+/* ---------------- Service worker ---------------- */
+if('serviceWorker' in navigator){
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
