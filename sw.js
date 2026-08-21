@@ -1,4 +1,4 @@
-const CACHE = 'rmwa-parking-v1';
+const CACHE = 'rmwa-parking-v2'; // bump this number on every future deploy to force old caches to clear
 const SHELL = ['./index.html', './manifest.json', './logo.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -14,12 +14,23 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  // Network-first for Firestore/Firebase calls, cache-first for app shell
   const url = e.request.url;
-  if (url.includes('firestore') || url.includes('googleapis') || url.includes('gstatic')) {
-    return; // let the browser handle it directly
+
+  // Never intercept Firebase/Firestore calls - let the SDK's own offline sync handle those
+  if (url.includes('firestore') || url.includes('googleapis') || url.includes('gstatic') || url.includes('identitytoolkit')) {
+    return;
   }
+
+  // Network-first for the app shell: always fetch the latest deployed version when
+  // online (so updates show up immediately), fall back to cache only when offline.
   e.respondWith(
-    caches.match(e.request).then((cached) => cached || fetch(e.request))
+    fetch(e.request)
+      .then((res) => {
+        const resClone = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, resClone));
+        return res;
+      })
+      .catch(() => caches.match(e.request))
   );
 });
+

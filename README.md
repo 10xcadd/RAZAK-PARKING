@@ -52,3 +52,27 @@ Open the GitHub Pages link in Chrome (Android) or Safari (iPhone) → tap the br
 
 ## 7. If you want automatic SMS later (paid)
 Free automatic SMS to any number doesn't really exist in India — providers like Fast2SMS/MSG91 give ~50–100 free trial messages then charge ~10–15 paise/SMS, and require DLT registration (sender ID + message template approval, needs association PAN, takes a few days). If you want this later, get DLT-registered with one provider, then in `index.html` add a `fetch()` call to their SMS API right after `addDoc(...)` in the `saveRegistration()` function — I can wire this in whenever you're ready, just share the provider's API docs.
+
+## Fixing a stuck old version on phones already using the app
+
+This update changes how the app caches itself so future updates load automatically. But
+for phones that already installed the old version, you need to force **one** refresh to
+get the new service worker:
+
+- **On the home-screen PWA icon:** open it, then pull down to refresh (or close it fully
+  from recent apps and reopen). If it still shows the old version, remove the icon from
+  the home screen, open the site once in Chrome, add to home screen again.
+- **In a normal browser tab:** open the site, hard-refresh (on Chrome desktop hold the
+  refresh button and pick "Empty cache and hard reload"; on Android Chrome go to
+  Settings → Site settings → find the site → Clear & reset, then reopen).
+
+After this one-time refresh, every future update you push to GitHub Pages will load
+automatically the next time the phone has internet — no manual cache clearing needed
+again.
+
+## Offline use
+
+Firestore's offline mode is turned on. You can open the app with no internet, fill in
+and save a new registration — it's queued on the phone. The moment internet comes back,
+it syncs to the cloud automatically. The app shell (login screen, form, styling) also
+works offline because the service worker caches it.
