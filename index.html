@@ -110,7 +110,7 @@
   .countLine{font-size:12.5px;color:var(--muted);margin-bottom:10px;}
 
   .tableWrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;}
-  table{width:100%;border-collapse:collapse;font-size:13px;min-width:920px;}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:1040px;}
   thead th{background:var(--black);color:#fff;text-align:left;padding:10px 12px;font-family:'Oswald';font-weight:500;letter-spacing:.3px;text-transform:uppercase;font-size:11.5px;position:sticky;top:0;}
   tbody td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;}
   tbody tr:hover{background:#faf7f2;}
@@ -157,6 +157,12 @@
   .pill.cash{background:#eaf5ea;color:#2e7d32;}
   .pill.gpay{background:#eef2fb;color:#2a4d8f;}
   .pill.balance{background:#fdeaea;color:var(--red-dark);}
+  .pill.given{background:#eaf5ea;color:#2e7d32;}
+  .pill.notgiven{background:#fdeaea;color:var(--red-dark);}
+  .pillBtn{border:none;cursor:pointer;font-family:'Inter';}
+  .statCard.stock .value{color:#2a4d8f;}
+  .statCard.given .value{color:#2e7d32;}
+  .statCard.notgiven .value{color:var(--red-dark);}
 
   /* ---------- Expenses ---------- */
   .expTotalLine{font-size:13px;color:var(--muted);margin-bottom:14px;background:#faf7f2;border:1px solid var(--line);border-radius:8px;padding:10px 14px;}
@@ -222,6 +228,7 @@
             <option value="">Select building</option>
             <option value="128/Razak Manzil">128 / Razak Manzil</option>
             <option value="137/Dilawar Mansion">137 / Dilawar Mansion</option>
+            <option value="116/Patel Mansion">116 / Patel Mansion</option>
           </select>
         </div>
         <div class="field">
@@ -286,6 +293,13 @@
           </select>
         </div>
         <div class="field">
+          <label>Sticker Handover</label>
+          <select id="f_stickerGiven">
+            <option value="yes" selected>Sticker Given</option>
+            <option value="no">Not Given Yet</option>
+          </select>
+        </div>
+        <div class="field">
           <label>Mobile Number <span style="text-transform:none;">(optional, for WhatsApp)</span></label>
           <input type="tel" id="f_phone" placeholder="10-digit number" maxlength="10" />
         </div>
@@ -293,6 +307,7 @@
 
       <div class="actionsRow">
         <button class="btnSecondary" id="resetBtn">Clear</button>
+        <button class="btnSecondary" id="cancelEditBtn" style="display:none;">Cancel Edit</button>
         <button class="btnPrimary" id="saveBtn">Save Registration</button>
       </div>
 
@@ -313,6 +328,12 @@
           <option value="">All Buildings</option>
           <option value="128/Razak Manzil">128 / Razak Manzil</option>
           <option value="137/Dilawar Mansion">137 / Dilawar Mansion</option>
+          <option value="116/Patel Mansion">116 / Patel Mansion</option>
+        </select>
+        <select id="stickerFilter">
+          <option value="">All Stickers</option>
+          <option value="given">Sticker Given</option>
+          <option value="notgiven">Sticker Not Given</option>
         </select>
         <select id="floorFilter">
           <option value="">All Floors</option>
@@ -331,7 +352,7 @@
           <thead>
             <tr>
               <th>Sr</th><th>Date</th><th>Name</th><th>Building</th><th>Floor/Room</th>
-              <th>Vehicle No.</th><th>Own.</th><th>Payment</th><th>Phone</th><th>Actions</th>
+              <th>Vehicle No.</th><th>Own.</th><th>Payment</th><th>Sticker</th><th>Phone</th><th>Actions</th>
             </tr>
           </thead>
           <tbody id="recordsBody"></tbody>
@@ -356,12 +377,47 @@
     </div>
 
     <div class="card">
+      <h2>Sticker Stock</h2>
+      <div class="ratePanel">
+        <div class="field">
+          <label>Total stickers in stock</label>
+          <input type="number" id="stockInput" min="0" step="1" />
+        </div>
+        <button class="btnSecondary" id="saveStockBtn">Save Stock</button>
+        <div class="rateNote">Enter how many sticker sheets/units you physically have. Balance below updates automatically as entries are marked "Sticker Given" or "Not Given Yet".</div>
+      </div>
+      <div class="statGrid">
+        <div class="statCard given">
+          <div class="label">Stickers Given</div>
+          <div class="value" id="stat_stickerGiven">0</div>
+          <div class="sub">across all records</div>
+        </div>
+        <div class="statCard notgiven">
+          <div class="label">Not Given Yet</div>
+          <div class="value" id="stat_stickerNotGiven">0</div>
+          <div class="sub">pending handover</div>
+        </div>
+        <div class="statCard stock">
+          <div class="label">Total Stock</div>
+          <div class="value" id="stat_stock">0</div>
+          <div class="sub">entered manually</div>
+        </div>
+        <div class="statCard">
+          <div class="label">Balance Remaining</div>
+          <div class="value" id="stat_stockBalance">0</div>
+          <div class="sub">stock − given</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Collection Summary</h2>
       <div class="filterBar">
         <select id="sum_buildingFilter">
           <option value="">All Buildings</option>
           <option value="128/Razak Manzil">128 / Razak Manzil</option>
           <option value="137/Dilawar Mansion">137 / Dilawar Mansion</option>
+          <option value="116/Patel Mansion">116 / Patel Mansion</option>
         </select>
         <select id="sum_floorFilter">
           <option value="">All Floors</option>
@@ -500,7 +556,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 import {
   getFirestore, collection, doc, addDoc, updateDoc, deleteDoc,
-  getDocs, getDoc, setDoc, runTransaction, writeBatch, query, orderBy, serverTimestamp,
+  getDocs, getDoc, setDoc, runTransaction, writeBatch, query, orderBy, serverTimestamp, onSnapshot,
   enableIndexedDbPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
@@ -573,8 +629,8 @@ document.querySelectorAll('.tab').forEach(tab => {
     document.getElementById('tab-records').style.display = name === 'records' ? 'block' : 'none';
     document.getElementById('tab-summary').style.display = name === 'summary' ? 'block' : 'none';
     document.getElementById('tab-expenses').style.display = name === 'expenses' ? 'block' : 'none';
-    if(name === 'records') loadRecords();
-    if(name === 'summary'){ loadRecords().then(computeSummary); }
+    if(name === 'records') renderRecords();
+    if(name === 'summary') computeSummary();
     if(name === 'expenses') loadExpenses();
   });
 });
@@ -595,14 +651,19 @@ let allExpenses = [];
 let currentRate = 30;
 let appInited = false;
 
+let currentStock = 0;
 async function loadRateSetting(){
   try{
     const snap = await getDoc(doc(db, 'meta/settings'));
-    currentRate = snap.exists() && snap.data().stickerRate ? snap.data().stickerRate : 30;
+    const d = snap.exists() ? snap.data() : {};
+    currentRate = d.stickerRate || 30;
+    currentStock = d.stickerStock || 0;
   }catch(e){
     currentRate = 30;
+    currentStock = 0;
   }
   document.getElementById('rateInput').value = currentRate;
+  document.getElementById('stockInput').value = currentStock;
 }
 
 function initApp(){
@@ -620,15 +681,21 @@ function initApp(){
   document.getElementById('searchInput').addEventListener('input', renderRecords);
   document.getElementById('buildingFilter').addEventListener('change', renderRecords);
   document.getElementById('floorFilter').addEventListener('change', renderRecords);
+  document.getElementById('stickerFilter').addEventListener('change', renderRecords);
   document.getElementById('exportBtn').addEventListener('click', exportExcel);
+  document.getElementById('cancelEditBtn').addEventListener('click', cancelEdit);
   document.getElementById('f_veh_state').addEventListener('change', (e) => {
     document.getElementById('f_veh_stateOther').style.display = e.target.value === 'OTHER' ? 'inline-block' : 'none';
+    if(e.target.value === 'OTHER') document.getElementById('f_veh_stateOther').focus();
+    else document.getElementById('f_veh_rto').focus();
   });
+  setupPlateAutoAdvance();
 
   document.getElementById('waCancelBtn').addEventListener('click', () => closeModal('waModal'));
   document.getElementById('deleteCancelBtn').addEventListener('click', () => closeModal('deleteModal'));
 
   document.getElementById('saveRateBtn').addEventListener('click', saveRateSetting);
+  document.getElementById('saveStockBtn').addEventListener('click', saveStockSetting);
   document.getElementById('sum_buildingFilter').addEventListener('change', computeSummary);
   document.getElementById('sum_floorFilter').addEventListener('change', computeSummary);
   document.getElementById('sum_dateFrom').addEventListener('change', computeSummary);
@@ -644,18 +711,55 @@ function initApp(){
   document.getElementById('e_saveBtn').addEventListener('click', saveExpense);
   document.getElementById('e_resetBtn').addEventListener('click', resetExpenseForm);
 
-  loadRecords();
+  startRecordsListener();
+}
+
+/* Auto-advance cursor across the vehicle-number boxes as each fills up,
+   and jump back on Backspace from an empty box (like OTP input boxes). */
+function setupPlateAutoAdvance(){
+  const chain = ['f_veh_rto','f_veh_series','f_veh_number'];
+  chain.forEach((id, i) => {
+    const el = document.getElementById(id);
+    el.addEventListener('input', () => {
+      el.value = el.value.toUpperCase();
+      if(el.value.length >= el.maxLength && i < chain.length - 1){
+        document.getElementById(chain[i+1]).focus();
+      }
+    });
+    el.addEventListener('keydown', (e) => {
+      if(e.key === 'Backspace' && el.value.length === 0 && i > 0){
+        document.getElementById(chain[i-1]).focus();
+      }
+    });
+  });
+  document.getElementById('f_veh_stateOther').addEventListener('input', (e) => {
+    e.target.value = e.target.value.toUpperCase();
+    if(e.target.value.length >= e.target.maxLength) document.getElementById('f_veh_rto').focus();
+  });
 }
 
 async function saveRateSetting(){
   const val = parseFloat(document.getElementById('rateInput').value);
   if(!val || val <= 0){ showToast('Enter a valid rate'); return; }
   try{
-    await setDoc(doc(db, 'meta/settings'), { stickerRate: val });
+    await setDoc(doc(db, 'meta/settings'), { stickerRate: val }, { merge: true });
     currentRate = val;
     showToast(`Rate saved: ₹${val} per sticker (applies to new entries)`);
   }catch(e){
     showToast('Error saving rate: ' + e.message);
+  }
+}
+
+async function saveStockSetting(){
+  const val = parseInt(document.getElementById('stockInput').value);
+  if(isNaN(val) || val < 0){ showToast('Enter a valid stock number'); return; }
+  try{
+    await setDoc(doc(db, 'meta/settings'), { stickerStock: val }, { merge: true });
+    currentStock = val;
+    showToast(`Stock saved: ${val} stickers`);
+    computeSummary();
+  }catch(e){
+    showToast('Error saving stock: ' + e.message);
   }
 }
 
@@ -674,17 +778,79 @@ document.getElementById('f_srNo').addEventListener('input', (e) => {
   document.getElementById('srBadgePreview').textContent = e.target.value || '--';
 });
 
+let editingId = null;
+
 function resetForm(){
   ['f_name','f_room','f_phone','f_veh_stateOther','f_veh_rto','f_veh_series','f_veh_number'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('f_building').value = '';
   document.getElementById('f_ownership').value = '';
   document.getElementById('f_paidBy').value = '';
+  document.getElementById('f_stickerGiven').value = 'yes';
   document.getElementById('f_floor').value = '';
   document.getElementById('f_veh_state').value = 'MH';
   document.getElementById('f_veh_stateOther').style.display = 'none';
   document.getElementById('f_date').valueAsDate = new Date();
   document.getElementById('successBox').classList.remove('show');
+  exitEditMode();
   fetchNextSrNo();
+}
+
+function exitEditMode(){
+  editingId = null;
+  document.getElementById('cancelEditBtn').style.display = 'none';
+  document.getElementById('saveBtn').textContent = 'Save Registration';
+  document.getElementById('f_srNo').disabled = false;
+  document.getElementById('refreshSrBtn').disabled = false;
+}
+
+function cancelEdit(){
+  resetForm();
+  showToast('Edit cancelled');
+}
+
+/* Populate the New Entry form with an existing record's data and switch into edit mode */
+function populateFormForEdit(r){
+  editingId = r.id;
+  document.getElementById('f_srNo').value = r.srNo ?? '';
+  document.getElementById('srBadgePreview').textContent = r.srNo ?? '--';
+  document.getElementById('f_srNo').disabled = true;
+  document.getElementById('refreshSrBtn').disabled = true;
+  document.getElementById('f_date').value = r.date || '';
+  document.getElementById('f_name').value = r.name || '';
+  document.getElementById('f_building').value = r.building || '';
+  document.getElementById('f_ownership').value = r.ownership || '';
+  document.getElementById('f_floor').value = r.floor || '';
+  document.getElementById('f_room').value = r.roomNo || '';
+  document.getElementById('f_paidBy').value = r.paidBy || '';
+  document.getElementById('f_stickerGiven').value = r.stickerGiven === false ? 'no' : 'yes';
+  document.getElementById('f_phone').value = r.phone || '';
+
+  const parts = String(r.vehicleNumber || '').trim().split(/\s+/);
+  const knownStates = Array.from(document.getElementById('f_veh_state').options).map(o => o.value);
+  const [stateCode, rto, series, number] = parts;
+  if(stateCode && knownStates.includes(stateCode)){
+    document.getElementById('f_veh_state').value = stateCode;
+    document.getElementById('f_veh_stateOther').style.display = 'none';
+  } else if(stateCode){
+    document.getElementById('f_veh_state').value = 'OTHER';
+    document.getElementById('f_veh_stateOther').style.display = 'inline-block';
+    document.getElementById('f_veh_stateOther').value = stateCode;
+  }
+  document.getElementById('f_veh_rto').value = rto || '';
+  document.getElementById('f_veh_series').value = series || '';
+  document.getElementById('f_veh_number').value = number || '';
+
+  document.getElementById('cancelEditBtn').style.display = 'inline-block';
+  document.getElementById('saveBtn').textContent = 'Update Registration';
+  document.getElementById('successBox').classList.remove('show');
+
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelector('.tab[data-tab="new"]').classList.add('active');
+  document.getElementById('tab-new').style.display = 'block';
+  document.getElementById('tab-records').style.display = 'none';
+  document.getElementById('tab-summary').style.display = 'none';
+  document.getElementById('tab-expenses').style.display = 'none';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function getVehicleNumber(){
@@ -710,6 +876,7 @@ async function saveRegistration(){
     roomNo: document.getElementById('f_room').value.trim(),
     vehicleNumber: getVehicleNumber(),
     paidBy: document.getElementById('f_paidBy').value,
+    stickerGiven: document.getElementById('f_stickerGiven').value !== 'no',
     phone: document.getElementById('f_phone').value.trim(),
     stickerRate: currentRate,
   };
@@ -721,33 +888,39 @@ async function saveRegistration(){
 
   const saveBtn = document.getElementById('saveBtn');
   saveBtn.disabled = true;
-  saveBtn.textContent = 'Saving...';
+  saveBtn.textContent = editingId ? 'Updating...' : 'Saving...';
 
   try{
-    // Atomically bump the counter so two simultaneous entries never collide
-    await runTransaction(db, async (tx) => {
-      const counterRef = doc(db, COUNTER_DOC);
-      const counterSnap = await tx.get(counterRef);
-      const current = counterSnap.exists() ? (counterSnap.data().value || 0) : 0;
-      const nextVal = Math.max(current + 1, data.srNo);
-      tx.set(counterRef, { value: nextVal });
-    });
-
-    await addDoc(collection(db, COLLECTION), { ...data, createdAt: serverTimestamp() });
-
-    document.getElementById('successBox').classList.add('show');
-    document.getElementById('successMsg').textContent = `✓ Saved — Sr No ${data.srNo}`;
-
-    const waBtn = document.getElementById('waSendBtn');
-    if(data.phone){
-      waBtn.style.display = 'inline-flex';
-      waBtn.onclick = () => openWaModal(data);
+    if(editingId){
+      // Editing an existing entry: Sr No and counter stay untouched
+      await updateDoc(doc(db, COLLECTION, editingId), data);
+      showToast('Registration updated');
+      exitEditMode();
     } else {
-      waBtn.style.display = 'none';
-    }
+      // Atomically bump the counter so two simultaneous entries never collide
+      await runTransaction(db, async (tx) => {
+        const counterRef = doc(db, COUNTER_DOC);
+        const counterSnap = await tx.get(counterRef);
+        const current = counterSnap.exists() ? (counterSnap.data().value || 0) : 0;
+        const nextVal = Math.max(current + 1, data.srNo);
+        tx.set(counterRef, { value: nextVal });
+      });
 
-    showToast('Registration saved');
-    loadRecords();
+      await addDoc(collection(db, COLLECTION), { ...data, createdAt: serverTimestamp() });
+
+      document.getElementById('successBox').classList.add('show');
+      document.getElementById('successMsg').textContent = `✓ Saved — Sr No ${data.srNo}`;
+
+      const waBtn = document.getElementById('waSendBtn');
+      if(data.phone){
+        waBtn.style.display = 'inline-flex';
+        waBtn.onclick = () => openWaModal(data);
+      } else {
+        waBtn.style.display = 'none';
+      }
+
+      showToast('Registration saved');
+    }
   }catch(e){
     console.error(e);
     showToast('Error saving: ' + e.message);
@@ -757,24 +930,37 @@ async function saveRegistration(){
   }
 }
 
-/* ---------------- Records ---------------- */
-async function loadRecords(){
-  try{
-    const q = query(collection(db, COLLECTION), orderBy('srNo', 'desc'));
-    const snap = await getDocs(q);
+/* ---------------- Records (real-time) ---------------- */
+// A live listener instead of a one-time fetch: any add/edit/delete — from this
+// device or any other admin's device/tab — pushes here instantly and re-renders,
+// no manual refresh or tab-switch needed to see the latest data.
+let recordsUnsub = null;
+function startRecordsListener(){
+  if(recordsUnsub) return;
+  const q = query(collection(db, COLLECTION), orderBy('srNo', 'desc'));
+  recordsUnsub = onSnapshot(q, (snap) => {
     allRecords = [];
     snap.forEach(d => allRecords.push({ id: d.id, ...d.data() }));
     renderRecords();
-  }catch(e){
+    computeSummary();
+  }, (e) => {
     console.error(e);
-    showToast('Error loading records: ' + e.message);
-  }
+    showToast('Error syncing records: ' + e.message);
+  });
+}
+
+/* Missing/undefined stickerGiven is treated as "given" — historically registration
+   and sticker handover happened together, so this only needs correcting for the
+   exceptions (money pending but sticker already given, or vice versa). */
+function isStickerGiven(r){
+  return r.stickerGiven !== false;
 }
 
 function getFiltered(){
   const search = document.getElementById('searchInput').value.trim().toLowerCase();
   const building = document.getElementById('buildingFilter').value;
   const floor = document.getElementById('floorFilter').value;
+  const sticker = document.getElementById('stickerFilter').value;
   return allRecords.filter(r => {
     const matchesSearch = !search ||
       (r.name||'').toLowerCase().includes(search) ||
@@ -782,7 +968,8 @@ function getFiltered(){
       (r.roomNo||'').toLowerCase().includes(search);
     const matchesBuilding = !building || r.building === building;
     const matchesFloor = !floor || r.floor === floor;
-    return matchesSearch && matchesBuilding && matchesFloor;
+    const matchesSticker = !sticker || (sticker === 'given' ? isStickerGiven(r) : !isStickerGiven(r));
+    return matchesSearch && matchesBuilding && matchesFloor && matchesSticker;
   });
 }
 
@@ -799,7 +986,9 @@ function renderRecords(){
   }
   empty.style.display = 'none';
 
-  body.innerHTML = filtered.map(r => `
+  body.innerHTML = filtered.map(r => {
+    const given = isStickerGiven(r);
+    return `
     <tr>
       <td><span class="srBadge" style="width:26px;height:26px;font-size:11.5px;">${r.srNo ?? '-'}</span></td>
       <td>${formatDate(r.date)}</td>
@@ -809,15 +998,20 @@ function renderRecords(){
       <td><strong>${escapeHtml(r.vehicleNumber||'')}</strong></td>
       <td><span class="pill ${r.ownership==='Owned'?'owned':'rented'}">${r.ownership||''}</span></td>
       <td>${paidByPill(r.paidBy)}</td>
+      <td>
+        <button class="pill pillBtn ${given?'given':'notgiven'}" title="Tap to toggle" onclick="window.__toggleSticker('${r.id}')">${given?'Given':'Not Given'}</button>
+      </td>
       <td>${r.phone || '—'}</td>
       <td>
         <div class="rowActions">
           ${r.phone ? `<button class="miniBtn" title="WhatsApp" onclick="window.__waRow('${r.id}')">📱</button>` : ''}
+          <button class="miniBtn" title="Edit" onclick="window.__editRow('${r.id}')">✏️</button>
           <button class="miniBtn" title="Delete" onclick="window.__deleteRow('${r.id}')">🗑</button>
         </div>
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function paidByPill(status){
@@ -864,6 +1058,29 @@ window.__waRow = (id) => {
   if(r) openWaModal(r);
 };
 
+/* ---------------- Edit ---------------- */
+window.__editRow = (id) => {
+  const r = allRecords.find(x => x.id === id);
+  if(r) populateFormForEdit(r);
+};
+
+/* Quick manual toggle for backfilling old entries that predate this field,
+   or correcting a "sticker given but not yet paid" / vice-versa exception. */
+window.__toggleSticker = async (id) => {
+  const r = allRecords.find(x => x.id === id);
+  if(!r) return;
+  const newVal = !isStickerGiven(r);
+  try{
+    await updateDoc(doc(db, COLLECTION, id), { stickerGiven: newVal });
+    r.stickerGiven = newVal;
+    renderRecords();
+    computeSummary();
+    showToast(newVal ? 'Marked as sticker given' : 'Marked as sticker not given');
+  }catch(e){
+    showToast('Error updating: ' + e.message);
+  }
+};
+
 /* ---------------- Delete ---------------- */
 let pendingDelete = null;
 window.__deleteRow = (id) => {
@@ -884,7 +1101,6 @@ document.getElementById('deleteConfirmBtn').addEventListener('click', async () =
       await renumberAll();
       showToast('Entry deleted — Sr Nos recalculated');
       closeModal('deleteModal');
-      loadRecords();
       fetchNextSrNo();
     }
   }catch(e){
@@ -945,6 +1161,15 @@ function computeSummary(){
   document.getElementById('stat_unspec').textContent = unspecCount;
   document.getElementById('stat_total').textContent = `₹${cashAmt + gpayAmt}`;
   document.getElementById('stat_totalCount').textContent = `${rows.length} tenant${rows.length===1?'':'s'} matched`;
+
+  // Sticker stock is a physical inventory count, so it's tallied across ALL
+  // records regardless of the Building/Floor/Date filters above.
+  const givenCount = allRecords.filter(isStickerGiven).length;
+  const notGivenCount = allRecords.length - givenCount;
+  document.getElementById('stat_stickerGiven').textContent = givenCount;
+  document.getElementById('stat_stickerNotGiven').textContent = notGivenCount;
+  document.getElementById('stat_stock').textContent = currentStock;
+  document.getElementById('stat_stockBalance').textContent = currentStock - givenCount;
 }
 
 /* ---------------- Expenses (private, never exported) ---------------- */
@@ -1040,10 +1265,11 @@ function exportExcel(){
     'Ownership': r.ownership,
     'Paid By': r.paidBy || '',
     'Amount (₹)': r.stickerRate || currentRate || '',
+    'Sticker Given': isStickerGiven(r) ? 'Yes' : 'No',
     'Phone': r.phone || ''
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [{wch:6},{wch:11},{wch:20},{wch:20},{wch:10},{wch:9},{wch:16},{wch:10},{wch:11},{wch:9},{wch:13}];
+  ws['!cols'] = [{wch:6},{wch:11},{wch:20},{wch:20},{wch:10},{wch:9},{wch:16},{wch:10},{wch:11},{wch:9},{wch:13},{wch:13}];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Registrations');
   const dateStr = new Date().toISOString().slice(0,10);

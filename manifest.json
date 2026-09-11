@@ -1,7 +1,7 @@
 {
   "name": "Razak Manzil Welfare Association - Tenant Parking",
   "short_name": "RMWA Parking",
-  "description": "Tenant parking sticker registration for 128/Razak Manzil & 137/Dilawar Mansion",
+  "description": "Tenant parking sticker registration for 128/Razak Manzil, 137/Dilawar Mansion & 116/Patel Mansion",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

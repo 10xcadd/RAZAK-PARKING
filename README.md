@@ -1,5 +1,18 @@
 # RMWA Tenant Parking — Setup Guide
 
+## What's new in this update
+
+- **Real-time sync across devices**: Records now use a live Firestore listener instead of a one-time fetch. If two people have the app open at once, a new/edited/deleted entry on one phone shows up instantly on the other — no tab switch or manual refresh needed.
+- **New building added**: 116 / Patel Mansion, alongside 128/Razak Manzil and 137/Dilawar Mansion — in the New Entry form, Records filter, and Summary filter.
+- **Edit button on entries**: in the Records tab, tap ✏️ on any row to load it back into the New Entry form for editing. Its Sr No is locked (so numbering stays intact) and the Save button becomes "Update Registration". "Cancel Edit" discards changes and returns to a blank form.
+- **Sticker Handover tracking, separate from payment**: New Entry now has a "Sticker Handover" dropdown (Given / Not Given Yet) so you can register someone whose sticker was handed over even if payment is still pending — or vice versa. In Records, each row shows a Given/Not Given pill you can tap to flip — this is also how you manually backfill the status on old entries that predate this feature (they default to "Given" until you mark one as not given).
+- **Records filter for sticker status**: filter the Records list to Given only or Not Given only, same place as the Building/Floor filters. Export Excel now includes a "Sticker Given" column too.
+- **Vehicle number auto-advance**: typing the RTO code or series now automatically jumps the cursor to the next box once it's full (like an OTP input), and Backspace on an empty box jumps back — no more manual tapping between boxes.
+- **Sticker Stock panel** (Summary tab): enter how many stickers you physically have on hand. The panel shows Stickers Given (all-time), Not Given Yet, your entered Stock, and the Balance Remaining (stock − given) — so you always know how many are left.
+
+---
+
+
 ## 1. Create Firebase project (free)
 1. Go to https://console.firebase.google.com → **Add project** → name it (e.g. `rmwa-parking`) → disable Google Analytics (not needed) → Create.
 2. In the project: **Build → Firestore Database → Create database** → start in **Production mode** → pick a region close to India (e.g. `asia-south1`) → Enable.
