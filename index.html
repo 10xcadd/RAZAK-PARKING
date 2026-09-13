@@ -190,7 +190,7 @@
     <img src="./logo.png" alt="logo" />
     <div class="titles">
       <div class="brand">Razak Manzil Welfare Assoc.</div>
-      <div class="sub">Tenant Parking Register</div>
+      <div class="sub" id="roleSub">Tenant Parking Register</div>
     </div>
     <button id="logoutBtn">Logout</button>
   </header>
@@ -556,7 +556,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 import {
   getFirestore, collection, doc, addDoc, updateDoc, deleteDoc,
-  getDocs, getDoc, setDoc, runTransaction, writeBatch, query, orderBy, serverTimestamp, onSnapshot,
+  getDocs, getDoc, setDoc, runTransaction, writeBatch, query, orderBy, where, serverTimestamp, onSnapshot,
   enableIndexedDbPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
@@ -606,16 +606,47 @@ function doLogin(){
     .catch(err => { loginError.textContent = 'Login failed: ' + err.message; });
 }
 
-document.getElementById('logoutBtn').addEventListener('click', () => signOut(auth));
+document.getElementById('logoutBtn').addEventListener('click', () => {
+  // Close the live records listener BEFORE the auth session ends, so
+  // Firestore never gets a chance to flag it as permission-denied in the
+  // split-second between "signed out" and "listener actually stopped".
+  if(recordsUnsub){ recordsUnsub(); recordsUnsub = null; }
+  signOut(auth);
+});
 
-onAuthStateChanged(auth, (user) => {
+let currentRole = null;        // 'admin' | 'coordinator'
+let currentBuilding = null;    // only meaningful for 'coordinator'
+let currentUid = null;
+
+onAuthStateChanged(auth, async (user) => {
   if(user){
-    loginScreen.style.display = 'none';
-    appDiv.style.display = 'block';
-    initApp();
+    try{
+      const roleSnap = await getDoc(doc(db, 'users', user.uid));
+      if(!roleSnap.exists() || !roleSnap.data().role){
+        loginError.textContent = 'This login has no access configured yet. Contact the admin.';
+        await signOut(auth);
+        return;
+      }
+      const profile = roleSnap.data();
+      currentRole = profile.role;
+      currentBuilding = profile.building || null;
+      currentUid = user.uid;
+      loginScreen.style.display = 'none';
+      appDiv.style.display = 'block';
+      initApp();
+    }catch(e){
+      loginError.textContent = 'Could not verify account access: ' + e.message;
+      await signOut(auth);
+    }
   } else {
     loginScreen.style.display = 'flex';
     appDiv.style.display = 'none';
+    // Allow a clean re-init if a different-role user logs in next, without a full page reload
+    if(recordsUnsub){ recordsUnsub(); recordsUnsub = null; }
+    appInited = false;
+    currentRole = null;
+    currentBuilding = null;
+    currentUid = null;
   }
 });
 
@@ -674,6 +705,7 @@ function initApp(){
   document.getElementById('e_date').valueAsDate = new Date();
   fetchNextSrNo();
   loadRateSetting();
+  applyRoleUI();
 
   document.getElementById('refreshSrBtn').addEventListener('click', fetchNextSrNo);
   document.getElementById('resetBtn').addEventListener('click', resetForm);
@@ -712,6 +744,59 @@ function initApp(){
   document.getElementById('e_resetBtn').addEventListener('click', resetExpenseForm);
 
   startRecordsListener();
+}
+
+/* ----------------------------------------------------------------------
+   Role-based UI. Three account types share this one app:
+   - 'admin'       — full access: all buildings, edit/delete, sticker rate
+                      & stock, collection summary, expenses. This is the
+                      only role where every building's figures roll up
+                      together (amounts, sticker counts, stock balance).
+   - 'ceo'         — like admin's view of Records/New Entry (all 3
+                      buildings, free choice of building when adding an
+                      entry), but WITHOUT admin privileges: no edit, no
+                      delete, no sticker-toggle, no export, and no
+                      Summary/Expenses/Rate/Stock tabs.
+   - 'coordinator' — one per building (Razak Manzil / Dilawar Mansion /
+                      Patel Mansion). Can only CREATE new registrations
+                      for their own building and VIEW that building's
+                      records. Same restrictions as CEO, plus locked to
+                      a single building.
+   Enforced here in the UI AND in Firestore security rules (see README),
+   so it's not just hidden buttons.
+   ---------------------------------------------------------------------- */
+function applyRoleUI(){
+  const isAdmin = currentRole === 'admin';
+  const isCeo = currentRole === 'ceo';
+  const isCoordinator = currentRole === 'coordinator';
+  document.body.classList.toggle('role-coordinator', isCoordinator);
+  document.body.classList.toggle('role-ceo', isCeo);
+
+  document.getElementById('roleSub').textContent = isAdmin
+    ? 'Tenant Parking Register · Admin'
+    : isCeo
+      ? 'Tenant Parking Register · CEO (All Buildings)'
+      : `Tenant Parking Register · ${currentBuilding} Coordinator`;
+
+  // Admin-only tabs
+  document.querySelector('.tab[data-tab="summary"]').style.display = isAdmin ? '' : 'none';
+  document.querySelector('.tab[data-tab="expenses"]').style.display = isAdmin ? '' : 'none';
+
+  // Only a coordinator is pinned to a single building — admin and CEO both
+  // get the free-choice dropdown when adding a new entry.
+  const buildingSel = document.getElementById('f_building');
+  if(isCoordinator){
+    buildingSel.value = currentBuilding;
+    buildingSel.disabled = true;
+  } else {
+    buildingSel.disabled = false;
+  }
+
+  // Records tab: a coordinator only ever has one building's worth of data,
+  // so the Building filter is redundant for them. CEO sees all 3 buildings
+  // and needs it. Export/edit/delete/sticker-toggle stay admin-only.
+  document.getElementById('buildingFilter').style.display = isCoordinator ? 'none' : '';
+  document.getElementById('exportBtn').style.display = isAdmin ? '' : 'none';
 }
 
 /* Auto-advance cursor across the vehicle-number boxes as each fills up,
@@ -782,7 +867,7 @@ let editingId = null;
 
 function resetForm(){
   ['f_name','f_room','f_phone','f_veh_stateOther','f_veh_rto','f_veh_series','f_veh_number'].forEach(id => document.getElementById(id).value = '');
-  document.getElementById('f_building').value = '';
+  document.getElementById('f_building').value = currentRole === 'coordinator' ? currentBuilding : '';
   document.getElementById('f_ownership').value = '';
   document.getElementById('f_paidBy').value = '';
   document.getElementById('f_stickerGiven').value = 'yes';
@@ -870,7 +955,9 @@ async function saveRegistration(){
     srNo: parseInt(document.getElementById('f_srNo').value) || null,
     date: document.getElementById('f_date').value,
     name: document.getElementById('f_name').value.trim(),
-    building: document.getElementById('f_building').value,
+    // Coordinators are locked to their own building regardless of what the
+    // (disabled) select element holds — the source of truth is their role doc.
+    building: currentRole === 'coordinator' ? currentBuilding : document.getElementById('f_building').value,
     ownership: document.getElementById('f_ownership').value,
     floor: document.getElementById('f_floor').value,
     roomNo: document.getElementById('f_room').value.trim(),
@@ -879,6 +966,8 @@ async function saveRegistration(){
     stickerGiven: document.getElementById('f_stickerGiven').value !== 'no',
     phone: document.getElementById('f_phone').value.trim(),
     stickerRate: currentRate,
+    createdByUid: currentUid,
+    createdByRole: currentRole,
   };
 
   if(!data.srNo || !data.date || !data.name || !data.building || !data.ownership || !data.floor || !data.roomNo || !data.vehicleNumber){
@@ -937,7 +1026,9 @@ async function saveRegistration(){
 let recordsUnsub = null;
 function startRecordsListener(){
   if(recordsUnsub) return;
-  const q = query(collection(db, COLLECTION), orderBy('srNo', 'desc'));
+  const q = currentRole === 'coordinator'
+    ? query(collection(db, COLLECTION), where('building', '==', currentBuilding), orderBy('srNo', 'desc'))
+    : query(collection(db, COLLECTION), orderBy('srNo', 'desc'));
   recordsUnsub = onSnapshot(q, (snap) => {
     allRecords = [];
     snap.forEach(d => allRecords.push({ id: d.id, ...d.data() }));
@@ -988,6 +1079,10 @@ function renderRecords(){
 
   body.innerHTML = filtered.map(r => {
     const given = isStickerGiven(r);
+    const isAdmin = currentRole === 'admin';
+    const stickerCell = isAdmin
+      ? `<button class="pill pillBtn ${given?'given':'notgiven'}" title="Tap to toggle" onclick="window.__toggleSticker('${r.id}')">${given?'Given':'Not Given'}</button>`
+      : `<span class="pill ${given?'given':'notgiven'}">${given?'Given':'Not Given'}</span>`;
     return `
     <tr>
       <td><span class="srBadge" style="width:26px;height:26px;font-size:11.5px;">${r.srNo ?? '-'}</span></td>
@@ -998,15 +1093,13 @@ function renderRecords(){
       <td><strong>${escapeHtml(r.vehicleNumber||'')}</strong></td>
       <td><span class="pill ${r.ownership==='Owned'?'owned':'rented'}">${r.ownership||''}</span></td>
       <td>${paidByPill(r.paidBy)}</td>
-      <td>
-        <button class="pill pillBtn ${given?'given':'notgiven'}" title="Tap to toggle" onclick="window.__toggleSticker('${r.id}')">${given?'Given':'Not Given'}</button>
-      </td>
+      <td>${stickerCell}</td>
       <td>${r.phone || '—'}</td>
       <td>
         <div class="rowActions">
           ${r.phone ? `<button class="miniBtn" title="WhatsApp" onclick="window.__waRow('${r.id}')">📱</button>` : ''}
-          <button class="miniBtn" title="Edit" onclick="window.__editRow('${r.id}')">✏️</button>
-          <button class="miniBtn" title="Delete" onclick="window.__deleteRow('${r.id}')">🗑</button>
+          ${isAdmin ? `<button class="miniBtn" title="Edit" onclick="window.__editRow('${r.id}')">✏️</button>` : ''}
+          ${isAdmin ? `<button class="miniBtn" title="Delete" onclick="window.__deleteRow('${r.id}')">🗑</button>` : ''}
         </div>
       </td>
     </tr>
@@ -1060,13 +1153,16 @@ window.__waRow = (id) => {
 
 /* ---------------- Edit ---------------- */
 window.__editRow = (id) => {
+  if(currentRole !== 'admin') return;
   const r = allRecords.find(x => x.id === id);
   if(r) populateFormForEdit(r);
 };
 
 /* Quick manual toggle for backfilling old entries that predate this field,
-   or correcting a "sticker given but not yet paid" / vice-versa exception. */
+   or correcting a "sticker given but not yet paid" / vice-versa exception.
+   Admin-only — Firestore rules also reject this update from a coordinator. */
 window.__toggleSticker = async (id) => {
+  if(currentRole !== 'admin') return;
   const r = allRecords.find(x => x.id === id);
   if(!r) return;
   const newVal = !isStickerGiven(r);
@@ -1084,6 +1180,7 @@ window.__toggleSticker = async (id) => {
 /* ---------------- Delete ---------------- */
 let pendingDelete = null;
 window.__deleteRow = (id) => {
+  if(currentRole !== 'admin') return;
   pendingDelete = { id, coll: 'registrations' };
   document.getElementById('deleteModalText').textContent = 'Are you sure you want to delete this registration? This cannot be undone.';
   document.getElementById('deleteModal').classList.add('show');

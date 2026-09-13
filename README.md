@@ -2,6 +2,9 @@
 
 ## What's new in this update
 
+- **Fixed a cosmetic logout error**: logging out no longer briefly shows "Error syncing records: Missing or insufficient permissions" — the live listener now closes cleanly before the session ends. Your data was never actually affected by this; it was purely a timing quirk.
+
+- **Role-based access — Admin, CEO, and per-building Coordinators**: You (admin) keep full access to everything. A **CEO** login sees and creates entries across all 3 buildings but has no admin powers (no edit/delete/export/Summary/Expenses/Rate/Stock). A **Coordinator** login per building (128/Razak Manzil, 137/Dilawar Mansion, 116/Patel Mansion) can only **add new registrations for their own building** and **view that building's records** — same restrictions as CEO, plus locked to one building. All the money and sticker calculations across every building (including entries CEO/coordinators add) still roll up in your admin Summary tab. See the **Setup: Roles & Accounts** section below.
 - **Real-time sync across devices**: Records now use a live Firestore listener instead of a one-time fetch. If two people have the app open at once, a new/edited/deleted entry on one phone shows up instantly on the other — no tab switch or manual refresh needed.
 - **New building added**: 116 / Patel Mansion, alongside 128/Razak Manzil and 137/Dilawar Mansion — in the New Entry form, Records filter, and Summary filter.
 - **Edit button on entries**: in the Records tab, tap ✏️ on any row to load it back into the New Entry form for editing. Its Sr No is locked (so numbering stays intact) and the Save button becomes "Update Registration". "Cancel Edit" discards changes and returns to a blank form.
@@ -17,7 +20,21 @@
 1. Go to https://console.firebase.google.com → **Add project** → name it (e.g. `rmwa-parking`) → disable Google Analytics (not needed) → Create.
 2. In the project: **Build → Firestore Database → Create database** → start in **Production mode** → pick a region close to India (e.g. `asia-south1`) → Enable.
 3. **Build → Authentication → Get started** → enable **Email/Password** sign-in method.
-4. Still in Authentication → **Users** tab → **Add user** → enter your own email + a password. This is your admin login for the app.
+4. Still in Authentication → **Users** tab → **Add user**, five times, once for each login:
+   - Your own email — the **Admin** account.
+   - An email for the **CEO** account (sees/creates entries for all 3 buildings, no admin powers).
+   - An email for whoever handles 128/Razak Manzil — the **Razak Coordinator** account.
+   - An email for whoever handles 137/Dilawar Mansion — the **Dilawar Coordinator** account.
+   - An email for whoever handles 116/Patel Mansion — the **Patel Coordinator** account.
+   
+   After adding each, click into the user row and **copy their User UID** — you'll paste each one into Firestore in Step 4 below. Keep a note like:
+   ```
+   admin@you.com            → uid: abc123...
+   ceo@rmwaparking.app      → uid: bcd234...
+   razak@rmwaparking.app    → uid: cde345...
+   dilawar@rmwaparking.app  → uid: def456...
+   patel@rmwaparking.app    → uid: efg567...
+   ```
 5. Go to **Project settings (gear icon) → General → Your apps → Web (</> icon)** → register app (nickname anything) → copy the `firebaseConfig` object shown.
 
 ## 2. Paste config into the app
@@ -39,31 +56,116 @@ In Firebase Console → **Firestore Database → Rules**, paste this and Publish
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null
-        && request.auth.uid == 'PdJk0IuSJmQSVmh1A5wRAkzZhJq2';
+
+    function signedIn() { return request.auth != null; }
+    function myProfile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return signedIn() && myProfile().role == 'admin'; }
+    function isCeo() { return signedIn() && myProfile().role == 'ceo'; }
+    function isCoordinator() { return signedIn() && myProfile().role == 'coordinator'; }
+    function myBuilding() { return myProfile().building; }
+
+    // Each login can read ONLY its own role document. Nobody can create or
+    // change a role document from inside the app — that's on purpose, so no
+    // login can ever grant itself admin rights. You manage these by hand in
+    // the Console (Step 4 below).
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Tenant registrations: admin sees/edits everything. CEO can create and
+    // read entries for ANY building (all 3), same as admin's view, but can
+    // never update or delete (including the sticker given/not-given toggle
+    // — that's an update too). A coordinator is further limited to only
+    // their OWN building — never another building's.
+    match /parkingRegistrations/{id} {
+      allow read:   if isAdmin() || isCeo() || (isCoordinator() && resource.data.building == myBuilding());
+      allow create: if isAdmin() || isCeo() || (isCoordinator() && request.resource.data.building == myBuilding());
+      allow update, delete: if isAdmin();
+    }
+
+    // Shared Sr No counter — every role needs to read and bump it when
+    // saving a new entry, since sticker numbering is one continuous
+    // sequence across all three buildings.
+    match /meta/srCounter {
+      allow read, write: if isAdmin() || isCeo() || isCoordinator();
+    }
+
+    // Sticker rate & stock: CEO/coordinators need to READ the rate (it gets
+    // stamped onto every new entry) but only the admin can change rate/stock.
+    match /meta/settings {
+      allow read: if isAdmin() || isCeo() || isCoordinator();
+      allow write: if isAdmin();
+    }
+
+    // Expense log — admin-only. Nobody else ever sees this collection.
+    match /expenses/{id} {
+      allow read, write: if isAdmin();
     }
   }
 }
 ```
 
-This means only your specific admin UID (`PdJk0IuSJmQSVmh1A5wRAkzZhJq2`) can read/write data — locked the same way as the CADD CST admin login.
+## 4. Assign roles (who's admin, who's CEO, who's a coordinator)
+This is the step that actually turns your 5 logins from Step 1 into an Admin, a CEO, and 3 building Coordinators.
 
-## 4. Host on GitHub Pages
+Create these 5 users in Authentication first (if you haven't already), then note each one's UID:
+
+| Login | Password (example) | Role doc to create |
+|---|---|---|
+| your own email | — | `role: admin` |
+| `ceo@rmwaparking.app` | `Ceo@123` | `role: ceo` |
+| `razak@rmwaparking.app` | `Razak@123` | `role: coordinator`, `building: 128/Razak Manzil` |
+| `dilawar@rmwaparking.app` | `Dilawar@123` | `role: coordinator`, `building: 137/Dilawar Mansion` |
+| `patel@rmwaparking.app` | `Patel@123` | `role: coordinator`, `building: 116/Patel Mansion` |
+
+Then in Firebase Console → **Firestore Database → Data**:
+
+1. **Start collection** → Collection ID: `users` → Create.
+2. For your **admin** account: **Document ID** = paste the admin's User UID → add one field:
+   - `role` (string) = `admin`
+   
+   Save.
+3. **Add document** — **Document ID** = the CEO's UID → add one field:
+   - `role` (string) = `ceo`
+   
+   Save. (No `building` field — CEO sees and creates entries for all 3 buildings, but can't edit, delete, export, or see Summary/Expenses/Rate/Stock — same limits as a coordinator, just not locked to one building.)
+4. **Add document** — **Document ID** = the Razak coordinator's UID → add two fields:
+   - `role` (string) = `coordinator`
+   - `building` (string) = `128/Razak Manzil`   ← must match exactly, including the slash
+   
+   Save.
+5. **Add document** — **Document ID** = the Dilawar coordinator's UID → add two fields:
+   - `role` (string) = `coordinator`
+   - `building` (string) = `137/Dilawar Mansion`
+   
+   Save.
+6. **Add document** — **Document ID** = the Patel coordinator's UID → add two fields:
+   - `role` (string) = `coordinator`
+   - `building` (string) = `116/Patel Mansion`
+   
+   Save.
+
+You should end up with 5 documents under `users`, one per login. Any login that signs in **without** a matching document here gets an "account not configured" message and is signed straight back out — so nobody has access until you've explicitly set them up here.
+
+To add another coordinator later, or change someone's role/building, just add/edit their document the same way — no code changes needed.
+
+## 5. Host on GitHub Pages
 1. Create a new GitHub repo (e.g. `rmwa-parking-app`), push all files in this folder (`index.html`, `manifest.json`, `sw.js`, `logo.png`, `icon-192.png`, `icon-512.png`) to it.
 2. Repo → **Settings → Pages** → Source: `main` branch, `/ (root)` folder → Save.
 3. After a minute, your app is live at `https://<your-username>.github.io/rmwa-parking-app/`.
 
-## 5. Install as an app on your phone
-Open the GitHub Pages link in Chrome (Android) or Safari (iPhone) → tap the browser menu → **Add to Home Screen / Install App**. It'll behave like a native app with the logo as its icon.
+## 6. Install as an app on your phone
+Open the GitHub Pages link in Chrome (Android) or Safari (iPhone) → tap the browser menu → **Add to Home Screen / Install App**. It'll behave like a native app with the logo as its icon. Do this on the admin's phone and on each coordinator's phone — same link, same install steps; each just logs in with their own email/password and the app shows them their own view automatically.
 
-## 6. Using the app
-- **New Entry tab**: Sr No auto-fills as next number (tap ↻ to refresh it if someone else added an entry). Fill the form, tap **Save Registration**.
-- If you entered a phone number, a green **Send WhatsApp Confirmation** button appears after saving — tap it, review/edit the message, tap **Open WhatsApp**, then hit send inside WhatsApp. This is free and instant; no SMS charges.
-- **Records tab**: search by name/vehicle/room, filter by building, and **Export Excel** downloads exactly what's currently filtered (or everything if no filter is set).
+## 7. Using the app
+- **New Entry tab**: Sr No auto-fills as next number (tap ↻ to refresh it if someone else added an entry). Fill the form, tap **Save Registration**. Coordinators have their Building field locked to their own building; Admin and CEO can pick any of the 3.
+- If you entered a phone number, a green **Send WhatsApp Confirmation** button appears after saving — tap it, review/edit the message, tap **Open WhatsApp**, then hit send inside WhatsApp. This is free and instant; no SMS charges. Available to all roles.
+- **Records tab**: search by name/vehicle/room, filter by building/floor/sticker status. Admin also gets **Export Excel** and the ✏️ Edit / 🗑 Delete / sticker-toggle buttons. CEO sees all 3 buildings' records (with the building filter) but read-only apart from a WhatsApp button. Coordinators see the same read-only view scoped to just their own building.
+- **Summary and Expenses tabs are admin-only** — CEO and coordinators don't see these tabs at all. All money and sticker-stock calculations there include every building's entries, regardless of who added them.
 - Deleting an entry does **not** free up its Sr No — the counter only moves forward, so Sr Nos always stay unique and match physical stickers already handed out.
 
-## 7. If you want automatic SMS later (paid)
+## 8. If you want automatic SMS later (paid)
 Free automatic SMS to any number doesn't really exist in India — providers like Fast2SMS/MSG91 give ~50–100 free trial messages then charge ~10–15 paise/SMS, and require DLT registration (sender ID + message template approval, needs association PAN, takes a few days). If you want this later, get DLT-registered with one provider, then in `index.html` add a `fetch()` call to their SMS API right after `addDoc(...)` in the `saveRegistration()` function — I can wire this in whenever you're ready, just share the provider's API docs.
 
 ## Fixing a stuck old version on phones already using the app
