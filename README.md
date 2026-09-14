@@ -2,6 +2,10 @@
 
 ## What's new in this update
 
+- **"Added By" tracking (admin only)**: the Records table now shows who created each entry — Admin, CEO, or which building's Coordinator — as a new column, and in Excel export. Requires the updated `users` security rule below (admin can now read all role docs, needed to show names instead of raw UIDs).
+- **Back to Records button**: while editing an entry, a "← Back to Records" button sits next to Cancel Edit for a quick return without hunting for the tab bar.
+- **Duplicate entry (⧉)**: every role can tap ⧉ on any record to prefill a brand-new registration with the same tenant/building/payment details — handy for a second vehicle for the same tenant. The vehicle number is left blank on purpose so nobody accidentally saves a duplicate plate, and it always gets a fresh Sr No — the original entry is never touched.
+
 - **Fixed a cosmetic logout error**: logging out no longer briefly shows "Error syncing records: Missing or insufficient permissions" — the live listener now closes cleanly before the session ends. Your data was never actually affected by this; it was purely a timing quirk.
 
 - **Role-based access — Admin, CEO, and per-building Coordinators**: You (admin) keep full access to everything. A **CEO** login sees and creates entries across all 3 buildings but has no admin powers (no edit/delete/export/Summary/Expenses/Rate/Stock). A **Coordinator** login per building (128/Razak Manzil, 137/Dilawar Mansion, 116/Patel Mansion) can only **add new registrations for their own building** and **view that building's records** — same restrictions as CEO, plus locked to one building. All the money and sticker calculations across every building (including entries CEO/coordinators add) still roll up in your admin Summary tab. See the **Setup: Roles & Accounts** section below.
@@ -64,12 +68,14 @@ service cloud.firestore {
     function isCoordinator() { return signedIn() && myProfile().role == 'coordinator'; }
     function myBuilding() { return myProfile().building; }
 
-    // Each login can read ONLY its own role document. Nobody can create or
-    // change a role document from inside the app — that's on purpose, so no
-    // login can ever grant itself admin rights. You manage these by hand in
-    // the Console (Step 4 below).
+    // Each login can read its own role document. Admin can additionally
+    // read every login's document — needed to show "Added By" labels
+    // (Admin/CEO/Razak Coordinator/...) in the Records table. Nobody,
+    // including admin, can create or change a role document from inside
+    // the app — that's on purpose, so no login can ever grant itself admin
+    // rights. You manage these by hand in the Console (Step 4 below).
     match /users/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow write: if false;
     }
 

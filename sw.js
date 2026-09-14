@@ -1,4 +1,4 @@
-const CACHE = 'rmwa-parking-v7'; // bump this number on every future deploy to force old caches to clear
+const CACHE = 'rmwa-parking-v8'; // bump this number on every future deploy to force old caches to clear
 const SHELL = ['./index.html', './manifest.json', './logo.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

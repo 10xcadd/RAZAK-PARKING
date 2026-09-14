@@ -110,7 +110,7 @@
   .countLine{font-size:12.5px;color:var(--muted);margin-bottom:10px;}
 
   .tableWrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;}
-  table{width:100%;border-collapse:collapse;font-size:13px;min-width:1040px;}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:1160px;}
   thead th{background:var(--black);color:#fff;text-align:left;padding:10px 12px;font-family:'Oswald';font-weight:500;letter-spacing:.3px;text-transform:uppercase;font-size:11.5px;position:sticky;top:0;}
   tbody td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;}
   tbody tr:hover{background:#faf7f2;}
@@ -160,6 +160,7 @@
   .pill.given{background:#eaf5ea;color:#2e7d32;}
   .pill.notgiven{background:#fdeaea;color:var(--red-dark);}
   .pillBtn{border:none;cursor:pointer;font-family:'Inter';}
+  .role-coordinator .adminOnlyCol, .role-ceo .adminOnlyCol{display:none;}
   .statCard.stock .value{color:#2a4d8f;}
   .statCard.given .value{color:#2e7d32;}
   .statCard.notgiven .value{color:var(--red-dark);}
@@ -307,6 +308,7 @@
 
       <div class="actionsRow">
         <button class="btnSecondary" id="resetBtn">Clear</button>
+        <button class="btnSecondary" id="backToRecordsBtn" style="display:none;">← Back to Records</button>
         <button class="btnSecondary" id="cancelEditBtn" style="display:none;">Cancel Edit</button>
         <button class="btnPrimary" id="saveBtn">Save Registration</button>
       </div>
@@ -352,7 +354,7 @@
           <thead>
             <tr>
               <th>Sr</th><th>Date</th><th>Name</th><th>Building</th><th>Floor/Room</th>
-              <th>Vehicle No.</th><th>Own.</th><th>Payment</th><th>Sticker</th><th>Phone</th><th>Actions</th>
+              <th>Vehicle No.</th><th>Own.</th><th>Payment</th><th>Sticker</th><th class="adminOnlyCol">Added By</th><th>Phone</th><th>Actions</th>
             </tr>
           </thead>
           <tbody id="recordsBody"></tbody>
@@ -651,19 +653,19 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 /* ---------------- Tabs ---------------- */
+function switchTab(name){
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.getElementById('tab-new').style.display = name === 'new' ? 'block' : 'none';
+  document.getElementById('tab-records').style.display = name === 'records' ? 'block' : 'none';
+  document.getElementById('tab-summary').style.display = name === 'summary' ? 'block' : 'none';
+  document.getElementById('tab-expenses').style.display = name === 'expenses' ? 'block' : 'none';
+  if(name === 'records') renderRecords();
+  if(name === 'summary') computeSummary();
+  if(name === 'expenses') loadExpenses();
+}
+
 document.querySelectorAll('.tab').forEach(tab => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    tab.classList.add('active');
-    const name = tab.dataset.tab;
-    document.getElementById('tab-new').style.display = name === 'new' ? 'block' : 'none';
-    document.getElementById('tab-records').style.display = name === 'records' ? 'block' : 'none';
-    document.getElementById('tab-summary').style.display = name === 'summary' ? 'block' : 'none';
-    document.getElementById('tab-expenses').style.display = name === 'expenses' ? 'block' : 'none';
-    if(name === 'records') renderRecords();
-    if(name === 'summary') computeSummary();
-    if(name === 'expenses') loadExpenses();
-  });
+  tab.addEventListener('click', () => switchTab(tab.dataset.tab));
 });
 
 /* ---------------- Toast ---------------- */
@@ -678,6 +680,7 @@ function showToast(msg){
 
 /* ---------------- App init (runs once logged in) ---------------- */
 let allRecords = [];
+let usersMap = {}; // admin-only: uid -> {role, building} from the `users` collection, used to label "Added By"
 let allExpenses = [];
 let currentRate = 30;
 let appInited = false;
@@ -716,6 +719,7 @@ function initApp(){
   document.getElementById('stickerFilter').addEventListener('change', renderRecords);
   document.getElementById('exportBtn').addEventListener('click', exportExcel);
   document.getElementById('cancelEditBtn').addEventListener('click', cancelEdit);
+  document.getElementById('backToRecordsBtn').addEventListener('click', () => switchTab('records'));
   document.getElementById('f_veh_state').addEventListener('change', (e) => {
     document.getElementById('f_veh_stateOther').style.display = e.target.value === 'OTHER' ? 'inline-block' : 'none';
     if(e.target.value === 'OTHER') document.getElementById('f_veh_stateOther').focus();
@@ -797,6 +801,36 @@ function applyRoleUI(){
   // and needs it. Export/edit/delete/sticker-toggle stay admin-only.
   document.getElementById('buildingFilter').style.display = isCoordinator ? 'none' : '';
   document.getElementById('exportBtn').style.display = isAdmin ? '' : 'none';
+
+  if(isAdmin) loadUsersMap();
+}
+
+/* Admin-only: fetch every login's role doc once, so the Records table can
+   show a human "Added By" label (Admin / CEO / Razak Coordinator / ...)
+   instead of a raw UID. Small collection (one doc per login), one-time read. */
+async function loadUsersMap(){
+  try{
+    const snap = await getDocs(collection(db, 'users'));
+    usersMap = {};
+    snap.forEach(d => usersMap[d.id] = d.data());
+    renderRecords();
+  }catch(e){
+    console.error('Could not load users map:', e);
+  }
+}
+
+function createdByLabel(r){
+  if(!r.createdByUid) return '—';
+  const u = usersMap[r.createdByUid];
+  const role = (u && u.role) || r.createdByRole;
+  if(role === 'admin') return 'Admin';
+  if(role === 'ceo') return 'CEO';
+  if(role === 'coordinator'){
+    const building = (u && u.building) || r.building || '';
+    const shortName = building.includes('/') ? building.split('/')[1] : building;
+    return shortName ? `${shortName} Coordinator` : 'Coordinator';
+  }
+  return '—';
 }
 
 /* Auto-advance cursor across the vehicle-number boxes as each fills up,
@@ -883,6 +917,7 @@ function resetForm(){
 function exitEditMode(){
   editingId = null;
   document.getElementById('cancelEditBtn').style.display = 'none';
+  document.getElementById('backToRecordsBtn').style.display = 'none';
   document.getElementById('saveBtn').textContent = 'Save Registration';
   document.getElementById('f_srNo').disabled = false;
   document.getElementById('refreshSrBtn').disabled = false;
@@ -926,16 +961,45 @@ function populateFormForEdit(r){
   document.getElementById('f_veh_number').value = number || '';
 
   document.getElementById('cancelEditBtn').style.display = 'inline-block';
+  document.getElementById('backToRecordsBtn').style.display = 'inline-block';
   document.getElementById('saveBtn').textContent = 'Update Registration';
   document.getElementById('successBox').classList.remove('show');
 
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  document.querySelector('.tab[data-tab="new"]').classList.add('active');
-  document.getElementById('tab-new').style.display = 'block';
-  document.getElementById('tab-records').style.display = 'none';
-  document.getElementById('tab-summary').style.display = 'none';
-  document.getElementById('tab-expenses').style.display = 'none';
+  switchTab('new');
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* Prefill the New Entry form from an existing record to register a SECOND
+   vehicle for the same tenant (or a near-identical entry) — everything
+   except the vehicle number carries over; that's left blank on purpose so
+   nobody accidentally saves a duplicate plate. Always creates a brand new
+   entry with its own fresh Sr No — never touches the original. Available
+   to every role (it's just a create, same as filling the form by hand). */
+function populateFormForDuplicate(r){
+  exitEditMode();
+  document.getElementById('f_name').value = r.name || '';
+  document.getElementById('f_building').value = currentRole === 'coordinator' ? currentBuilding : (r.building || '');
+  document.getElementById('f_ownership').value = r.ownership || '';
+  document.getElementById('f_floor').value = r.floor || '';
+  document.getElementById('f_room').value = r.roomNo || '';
+  document.getElementById('f_paidBy').value = r.paidBy || '';
+  document.getElementById('f_stickerGiven').value = r.stickerGiven === false ? 'no' : 'yes';
+  document.getElementById('f_phone').value = r.phone || '';
+
+  document.getElementById('f_veh_state').value = 'MH';
+  document.getElementById('f_veh_stateOther').style.display = 'none';
+  document.getElementById('f_veh_stateOther').value = '';
+  document.getElementById('f_veh_rto').value = '';
+  document.getElementById('f_veh_series').value = '';
+  document.getElementById('f_veh_number').value = '';
+
+  document.getElementById('f_date').valueAsDate = new Date();
+  document.getElementById('successBox').classList.remove('show');
+  fetchNextSrNo();
+  switchTab('new');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  showToast('Duplicated tenant details — enter the vehicle number and Save');
+  document.getElementById('f_veh_rto').focus();
 }
 
 function getVehicleNumber(){
@@ -1094,10 +1158,12 @@ function renderRecords(){
       <td><span class="pill ${r.ownership==='Owned'?'owned':'rented'}">${r.ownership||''}</span></td>
       <td>${paidByPill(r.paidBy)}</td>
       <td>${stickerCell}</td>
+      <td class="adminOnlyCol">${escapeHtml(createdByLabel(r))}</td>
       <td>${r.phone || '—'}</td>
       <td>
         <div class="rowActions">
           ${r.phone ? `<button class="miniBtn" title="WhatsApp" onclick="window.__waRow('${r.id}')">📱</button>` : ''}
+          <button class="miniBtn" title="Duplicate (new vehicle, same tenant)" onclick="window.__duplicateRow('${r.id}')">⧉</button>
           ${isAdmin ? `<button class="miniBtn" title="Edit" onclick="window.__editRow('${r.id}')">✏️</button>` : ''}
           ${isAdmin ? `<button class="miniBtn" title="Delete" onclick="window.__deleteRow('${r.id}')">🗑</button>` : ''}
         </div>
@@ -1156,6 +1222,14 @@ window.__editRow = (id) => {
   if(currentRole !== 'admin') return;
   const r = allRecords.find(x => x.id === id);
   if(r) populateFormForEdit(r);
+};
+
+/* ---------------- Duplicate ---------------- */
+// Open to every role — it's just a prefilled create, same permission as
+// filling the New Entry form by hand (useful for "same tenant, 2nd bike").
+window.__duplicateRow = (id) => {
+  const r = allRecords.find(x => x.id === id);
+  if(r) populateFormForDuplicate(r);
 };
 
 /* Quick manual toggle for backfilling old entries that predate this field,
@@ -1363,10 +1437,11 @@ function exportExcel(){
     'Paid By': r.paidBy || '',
     'Amount (₹)': r.stickerRate || currentRate || '',
     'Sticker Given': isStickerGiven(r) ? 'Yes' : 'No',
+    'Added By': createdByLabel(r),
     'Phone': r.phone || ''
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [{wch:6},{wch:11},{wch:20},{wch:20},{wch:10},{wch:9},{wch:16},{wch:10},{wch:11},{wch:9},{wch:13},{wch:13}];
+  ws['!cols'] = [{wch:6},{wch:11},{wch:20},{wch:20},{wch:10},{wch:9},{wch:16},{wch:10},{wch:11},{wch:9},{wch:13},{wch:18},{wch:13}];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Registrations');
   const dateStr = new Date().toISOString().slice(0,10);
