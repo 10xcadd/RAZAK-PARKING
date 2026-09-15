@@ -2,6 +2,13 @@
 
 ## What's new in this update
 
+- **More Records filters**: date range (From/To), Payment Mode, and — admin-only — "Added By" (pick a specific person to see just their entries). All combine with the existing Building/Floor/Sticker filters and Search.
+
+- **Fixed: editing an entry no longer overwrites "Added By" or the historical sticker rate.** Previously, any edit silently re-stamped the editor's UID and today's rate onto the entry — now the original creator and original rate always stay intact; edits only touch the fields actually shown on the form.
+- **Edit access widened, with a paper trail.** CEO can now edit any building's entries; coordinators can edit entries in their own building only (never another building's). Delete stays admin-only. Every edit stamps who made it and when, shown as a small "✎ edited by ..." note under Added By.
+- **Summary → "Registrations by Creator"**: counts entries per Admin/CEO/each Coordinator, respecting the same Building/Floor/Date filters as Collection Summary — use this to check per-entry payments against actual counts.
+- **Fixed a stock-accuracy bug**: "Balance Remaining" used to be a live count of currently-existing entries marked "Given" — so deleting an entry whose sticker had already been physically handed out would silently un-count it, inflating your balance. Replaced with a persistent "Stickers Consumed" counter that only changes on an actual Given/Not-Given transition, never on delete. A one-time "Recalculate from current records" button lets you set an honest starting baseline.
+
 - **"Added By" tracking (admin only)**: the Records table now shows who created each entry — Admin, CEO, or which building's Coordinator — as a new column, and in Excel export. Requires the updated `users` security rule below (admin can now read all role docs, needed to show names instead of raw UIDs).
 - **Back to Records button**: while editing an entry, a "← Back to Records" button sits next to Cancel Edit for a quick return without hunting for the tab bar.
 - **Duplicate entry (⧉)**: every role can tap ⧉ on any record to prefill a brand-new registration with the same tenant/building/payment details — handy for a second vehicle for the same tenant. The vehicle number is left blank on purpose so nobody accidentally saves a duplicate plate, and it always gets a fresh Sr No — the original entry is never touched.
@@ -79,15 +86,19 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Tenant registrations: admin sees/edits everything. CEO can create and
-    // read entries for ANY building (all 3), same as admin's view, but can
-    // never update or delete (including the sticker given/not-given toggle
-    // — that's an update too). A coordinator is further limited to only
-    // their OWN building — never another building's.
+    // Tenant registrations: admin sees/edits/deletes everything. CEO can
+    // create, read, AND now edit entries for ANY building — but never
+    // delete (deletion also renumbers every Sr No, so that stays
+    // admin-only). A coordinator can create/read/edit only within their
+    // OWN building — the update rule checks the building on BOTH the
+    // existing doc and the incoming edit, so they can't touch another
+    // building's entry or reassign one out of their building.
     match /parkingRegistrations/{id} {
       allow read:   if isAdmin() || isCeo() || (isCoordinator() && resource.data.building == myBuilding());
       allow create: if isAdmin() || isCeo() || (isCoordinator() && request.resource.data.building == myBuilding());
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || isCeo()
+        || (isCoordinator() && resource.data.building == myBuilding() && request.resource.data.building == myBuilding());
+      allow delete: if isAdmin();
     }
 
     // Shared Sr No counter — every role needs to read and bump it when
@@ -97,11 +108,19 @@ service cloud.firestore {
       allow read, write: if isAdmin() || isCeo() || isCoordinator();
     }
 
-    // Sticker rate & stock: CEO/coordinators need to READ the rate (it gets
-    // stamped onto every new entry) but only the admin can change rate/stock.
+    // Sticker rate & stock: only the admin can change the rate or the
+    // manually-entered stock number. But CEO/coordinators DO need to bump
+    // `stickersConsumed` (the persistent, delete-proof "stickers actually
+    // handed out" counter) whenever they create an entry or toggle a
+    // sticker's given/not-given status — so their writes are allowed only
+    // when that's the ONE field changing, never rate or stock.
     match /meta/settings {
       allow read: if isAdmin() || isCeo() || isCoordinator();
-      allow write: if isAdmin();
+      allow write: if isAdmin()
+        || ((isCeo() || isCoordinator()) && (
+              (resource == null && request.resource.data.keys().hasOnly(['stickersConsumed']))
+              || (resource != null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stickersConsumed']))
+           ));
     }
 
     // Expense log — admin-only. Nobody else ever sees this collection.

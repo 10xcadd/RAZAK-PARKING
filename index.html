@@ -161,6 +161,10 @@
   .pill.notgiven{background:#fdeaea;color:var(--red-dark);}
   .pillBtn{border:none;cursor:pointer;font-family:'Inter';}
   .role-coordinator .adminOnlyCol, .role-ceo .adminOnlyCol{display:none;}
+  .editedHint{font-size:10px;color:var(--muted);margin-top:2px;}
+  .creatorRow{display:flex;justify-content:space-between;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:13.5px;}
+  .creatorRow:last-child{border-bottom:none;}
+  .creatorRow span:last-child{font-weight:700;color:var(--red-dark);}
   .statCard.stock .value{color:#2a4d8f;}
   .statCard.given .value{color:#2e7d32;}
   .statCard.notgiven .value{color:var(--red-dark);}
@@ -346,7 +350,28 @@
           <option value="4th Floor">4th Floor</option>
           <option value="5th Floor">5th Floor</option>
         </select>
-        <button class="exportBtn" id="exportBtn">⬇ Export Excel</button>
+        <select id="paymentFilter">
+          <option value="">All Payment Modes</option>
+          <option value="Cash">Cash</option>
+          <option value="GPay">GPay</option>
+          <option value="Balance">Balance (Not Paid)</option>
+          <option value="unspecified">Not Specified</option>
+        </select>
+        <select id="creatorFilter" class="adminOnlyCol">
+          <option value="">All Added By</option>
+        </select>
+      </div>
+      <div class="filterBar" style="margin-top:-4px;">
+        <div class="field" style="flex:1;min-width:140px;">
+          <label style="font-size:11px;color:var(--muted);">From date</label>
+          <input type="date" id="recDateFrom" />
+        </div>
+        <div class="field" style="flex:1;min-width:140px;">
+          <label style="font-size:11px;color:var(--muted);">To date</label>
+          <input type="date" id="recDateTo" />
+        </div>
+        <button class="btnSecondary" id="recDateClearBtn" style="align-self:flex-end;">Clear Dates</button>
+        <button class="exportBtn" id="exportBtn" style="margin-left:auto;align-self:flex-end;">⬇ Export Excel</button>
       </div>
       <div class="countLine" id="countLine">0 records</div>
       <div class="tableWrap">
@@ -386,18 +411,18 @@
           <input type="number" id="stockInput" min="0" step="1" />
         </div>
         <button class="btnSecondary" id="saveStockBtn">Save Stock</button>
-        <div class="rateNote">Enter how many sticker sheets/units you physically have. Balance below updates automatically as entries are marked "Sticker Given" or "Not Given Yet".</div>
+        <div class="rateNote">Enter how many sticker sheets/units you physically have. "Consumed" only changes when an entry's Sticker Handover status actually changes — deleting an entry never un-consumes a sticker, since a physical sticker already stuck on a bike doesn't come back.</div>
       </div>
       <div class="statGrid">
         <div class="statCard given">
-          <div class="label">Stickers Given</div>
+          <div class="label">Stickers Consumed</div>
           <div class="value" id="stat_stickerGiven">0</div>
-          <div class="sub">across all records</div>
+          <div class="sub">all-time, survives edits/deletes</div>
         </div>
         <div class="statCard notgiven">
           <div class="label">Not Given Yet</div>
           <div class="value" id="stat_stickerNotGiven">0</div>
-          <div class="sub">pending handover</div>
+          <div class="sub">pending handover, current records</div>
         </div>
         <div class="statCard stock">
           <div class="label">Total Stock</div>
@@ -407,9 +432,17 @@
         <div class="statCard">
           <div class="label">Balance Remaining</div>
           <div class="value" id="stat_stockBalance">0</div>
-          <div class="sub">stock − given</div>
+          <div class="sub">stock − consumed</div>
         </div>
       </div>
+      <button class="btnSecondary" id="recalcConsumedBtn" style="margin-top:12px;font-size:11.5px;">Recalculate from current records</button>
+      <div class="rateNote" style="margin-top:6px;">One-time fix if the counter ever drifts from your physical count (e.g. right after turning this feature on) — sets Consumed to match entries currently marked "Given" in Records. Use sparingly; normal use never needs this.</div>
+    </div>
+
+    <div class="card">
+      <h2>Registrations by Creator</h2>
+      <div class="rateNote" style="margin-bottom:10px;">Respects the Building/Floor/Date filters below — useful for checking entry counts against per-entry payments.</div>
+      <div id="creatorBreakdown"></div>
     </div>
 
     <div class="card">
@@ -609,10 +642,11 @@ function doLogin(){
 }
 
 document.getElementById('logoutBtn').addEventListener('click', () => {
-  // Close the live records listener BEFORE the auth session ends, so
-  // Firestore never gets a chance to flag it as permission-denied in the
+  // Close the live listeners BEFORE the auth session ends, so
+  // Firestore never gets a chance to flag them as permission-denied in the
   // split-second between "signed out" and "listener actually stopped".
   if(recordsUnsub){ recordsUnsub(); recordsUnsub = null; }
+  if(settingsUnsub){ settingsUnsub(); settingsUnsub = null; }
   signOut(auth);
 });
 
@@ -645,6 +679,7 @@ onAuthStateChanged(auth, async (user) => {
     appDiv.style.display = 'none';
     // Allow a clean re-init if a different-role user logs in next, without a full page reload
     if(recordsUnsub){ recordsUnsub(); recordsUnsub = null; }
+    if(settingsUnsub){ settingsUnsub(); settingsUnsub = null; }
     appInited = false;
     currentRole = null;
     currentBuilding = null;
@@ -686,18 +721,21 @@ let currentRate = 30;
 let appInited = false;
 
 let currentStock = 0;
-async function loadRateSetting(){
-  try{
-    const snap = await getDoc(doc(db, 'meta/settings'));
+let currentStickersConsumed = 0; // persistent, delete-proof — see adjustStickersConsumed()
+let settingsUnsub = null;
+function startSettingsListener(){
+  if(settingsUnsub) return;
+  settingsUnsub = onSnapshot(doc(db, 'meta/settings'), (snap) => {
     const d = snap.exists() ? snap.data() : {};
     currentRate = d.stickerRate || 30;
     currentStock = d.stickerStock || 0;
-  }catch(e){
-    currentRate = 30;
-    currentStock = 0;
-  }
-  document.getElementById('rateInput').value = currentRate;
-  document.getElementById('stockInput').value = currentStock;
+    currentStickersConsumed = d.stickersConsumed || 0;
+    document.getElementById('rateInput').value = currentRate;
+    document.getElementById('stockInput').value = currentStock;
+    computeSummary();
+  }, (e) => {
+    console.error('Error syncing settings:', e);
+  });
 }
 
 function initApp(){
@@ -707,7 +745,7 @@ function initApp(){
   document.getElementById('f_date').valueAsDate = new Date();
   document.getElementById('e_date').valueAsDate = new Date();
   fetchNextSrNo();
-  loadRateSetting();
+  startSettingsListener();
   applyRoleUI();
 
   document.getElementById('refreshSrBtn').addEventListener('click', fetchNextSrNo);
@@ -717,6 +755,15 @@ function initApp(){
   document.getElementById('buildingFilter').addEventListener('change', renderRecords);
   document.getElementById('floorFilter').addEventListener('change', renderRecords);
   document.getElementById('stickerFilter').addEventListener('change', renderRecords);
+  document.getElementById('paymentFilter').addEventListener('change', renderRecords);
+  document.getElementById('creatorFilter').addEventListener('change', renderRecords);
+  document.getElementById('recDateFrom').addEventListener('change', renderRecords);
+  document.getElementById('recDateTo').addEventListener('change', renderRecords);
+  document.getElementById('recDateClearBtn').addEventListener('click', () => {
+    document.getElementById('recDateFrom').value = '';
+    document.getElementById('recDateTo').value = '';
+    renderRecords();
+  });
   document.getElementById('exportBtn').addEventListener('click', exportExcel);
   document.getElementById('cancelEditBtn').addEventListener('click', cancelEdit);
   document.getElementById('backToRecordsBtn').addEventListener('click', () => switchTab('records'));
@@ -732,6 +779,7 @@ function initApp(){
 
   document.getElementById('saveRateBtn').addEventListener('click', saveRateSetting);
   document.getElementById('saveStockBtn').addEventListener('click', saveStockSetting);
+  document.getElementById('recalcConsumedBtn').addEventListener('click', recalculateStickersConsumed);
   document.getElementById('sum_buildingFilter').addEventListener('change', computeSummary);
   document.getElementById('sum_floorFilter').addEventListener('change', computeSummary);
   document.getElementById('sum_dateFrom').addEventListener('change', computeSummary);
@@ -813,10 +861,30 @@ async function loadUsersMap(){
     const snap = await getDocs(collection(db, 'users'));
     usersMap = {};
     snap.forEach(d => usersMap[d.id] = d.data());
+    populateCreatorFilter();
     renderRecords();
   }catch(e){
     console.error('Could not load users map:', e);
   }
+}
+
+/* Fills the admin-only "All Added By" dropdown with one option per known
+   login (uid as the value, human label as the text), sorted Admin/CEO
+   first then coordinators alphabetically by building. */
+function populateCreatorFilter(){
+  const sel = document.getElementById('creatorFilter');
+  if(!sel) return;
+  const current = sel.value;
+  const entries = Object.entries(usersMap).map(([uid, u]) => ({
+    uid,
+    label: createdByLabel({ createdByUid: uid, createdByRole: u.role, building: u.building || '' }),
+    role: u.role,
+  }));
+  const order = { admin: 0, ceo: 1, coordinator: 2 };
+  entries.sort((a, b) => (order[a.role] ?? 3) - (order[b.role] ?? 3) || a.label.localeCompare(b.label));
+  sel.innerHTML = '<option value="">All Added By</option>' +
+    entries.map(e => `<option value="${e.uid}">${escapeHtml(e.label)}</option>`).join('');
+  if(entries.some(e => e.uid === current)) sel.value = current; // preserve selection across re-populates
 }
 
 function createdByLabel(r){
@@ -882,6 +950,23 @@ async function saveStockSetting(){
   }
 }
 
+/* One-time calibration: sets the persistent Consumed counter to match
+   entries currently marked "Given" right now. Use this once right after
+   turning this feature on (so history isn't lost), or any time you've
+   physically re-counted stock and the numbers have drifted apart — not
+   part of normal day-to-day use. */
+async function recalculateStickersConsumed(){
+  const liveGivenCount = allRecords.filter(isStickerGiven).length;
+  const ok = confirm(`Set "Stickers Consumed" to ${liveGivenCount} (today's count of entries marked "Given")? This overwrites the current tracked total of ${currentStickersConsumed}.`);
+  if(!ok) return;
+  try{
+    await setDoc(doc(db, 'meta/settings'), { stickersConsumed: liveGivenCount }, { merge: true });
+    showToast(`Recalculated: Consumed set to ${liveGivenCount}`);
+  }catch(e){
+    showToast('Error recalculating: ' + e.message);
+  }
+}
+
 async function fetchNextSrNo(){
   try{
     const snap = await getDoc(doc(db, COUNTER_DOC));
@@ -916,6 +1001,7 @@ function resetForm(){
 
 function exitEditMode(){
   editingId = null;
+  editingOriginalGiven = null;
   document.getElementById('cancelEditBtn').style.display = 'none';
   document.getElementById('backToRecordsBtn').style.display = 'none';
   document.getElementById('saveBtn').textContent = 'Save Registration';
@@ -931,6 +1017,7 @@ function cancelEdit(){
 /* Populate the New Entry form with an existing record's data and switch into edit mode */
 function populateFormForEdit(r){
   editingId = r.id;
+  editingOriginalGiven = isStickerGiven(r);
   document.getElementById('f_srNo').value = r.srNo ?? '';
   document.getElementById('srBadgePreview').textContent = r.srNo ?? '--';
   document.getElementById('f_srNo').disabled = true;
@@ -1014,8 +1101,10 @@ function getVehicleNumber(){
   return `${stateCode} ${rto} ${series} ${number}`;
 }
 
+let editingOriginalGiven = null; // sticker-given state captured when edit mode opens, so we can compute the stock delta on save
+
 async function saveRegistration(){
-  const data = {
+  const baseData = {
     srNo: parseInt(document.getElementById('f_srNo').value) || null,
     date: document.getElementById('f_date').value,
     name: document.getElementById('f_name').value.trim(),
@@ -1029,12 +1118,9 @@ async function saveRegistration(){
     paidBy: document.getElementById('f_paidBy').value,
     stickerGiven: document.getElementById('f_stickerGiven').value !== 'no',
     phone: document.getElementById('f_phone').value.trim(),
-    stickerRate: currentRate,
-    createdByUid: currentUid,
-    createdByRole: currentRole,
   };
 
-  if(!data.srNo || !data.date || !data.name || !data.building || !data.ownership || !data.floor || !data.roomNo || !data.vehicleNumber){
+  if(!baseData.srNo || !baseData.date || !baseData.name || !baseData.building || !baseData.ownership || !baseData.floor || !baseData.roomNo || !baseData.vehicleNumber){
     showToast('Please fill all required fields (*), including full vehicle number');
     return;
   }
@@ -1045,11 +1131,38 @@ async function saveRegistration(){
 
   try{
     if(editingId){
-      // Editing an existing entry: Sr No and counter stay untouched
-      await updateDoc(doc(db, COLLECTION, editingId), data);
+      // Editing: Sr No, the counter, WHO originally created it, and the rate
+      // that was stamped at creation time all stay untouched — only the
+      // fields actually shown on the form change. We separately stamp who
+      // made this edit, so "Added By" always still reflects the ORIGINAL
+      // creator even after ten corrections by ten different people.
+      const editData = {
+        ...baseData,
+        lastEditedByUid: currentUid,
+        lastEditedByRole: currentRole,
+        lastEditedAt: serverTimestamp(),
+      };
+      await updateDoc(doc(db, COLLECTION, editingId), editData);
+
+      // A sticker's real-world consumption only changes if the Sticker
+      // Handover dropdown itself changed during this edit — not just
+      // because some other field (like a typo'd name) got fixed.
+      const wasGiven = editingOriginalGiven;
+      const nowGiven = baseData.stickerGiven;
+      if(wasGiven !== null && wasGiven !== nowGiven){
+        await adjustStickersConsumed(nowGiven ? 1 : -1);
+      }
+
       showToast('Registration updated');
       exitEditMode();
     } else {
+      const data = {
+        ...baseData,
+        stickerRate: currentRate,
+        createdByUid: currentUid,
+        createdByRole: currentRole,
+      };
+
       // Atomically bump the counter so two simultaneous entries never collide
       await runTransaction(db, async (tx) => {
         const counterRef = doc(db, COUNTER_DOC);
@@ -1060,6 +1173,12 @@ async function saveRegistration(){
       });
 
       await addDoc(collection(db, COLLECTION), { ...data, createdAt: serverTimestamp() });
+
+      // A brand new entry marked "Sticker Given" consumes one unit of stock
+      // right now. This count is never touched by later deletion — a
+      // physical sticker already stuck on a bike doesn't come back to the
+      // box just because the digital record gets removed.
+      if(data.stickerGiven) await adjustStickersConsumed(1);
 
       document.getElementById('successBox').classList.add('show');
       document.getElementById('successMsg').textContent = `✓ Saved — Sr No ${data.srNo}`;
@@ -1081,6 +1200,21 @@ async function saveRegistration(){
     saveBtn.disabled = false;
     saveBtn.textContent = 'Save Registration';
   }
+}
+
+/* Persistent, delete-proof running total of stickers actually handed out.
+   Unlike a live count of current records (which shrinks if a record with a
+   given sticker gets deleted), this only ever changes via an explicit
+   given/not-given transition — so it stays an honest match to physical
+   stock even as records get corrected or removed later. */
+async function adjustStickersConsumed(delta){
+  if(!delta) return;
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'meta/settings');
+    const snap = await tx.get(ref);
+    const current = snap.exists() ? (snap.data().stickersConsumed || 0) : 0;
+    tx.set(ref, { stickersConsumed: Math.max(0, current + delta) }, { merge: true });
+  });
 }
 
 /* ---------------- Records (real-time) ---------------- */
@@ -1111,11 +1245,25 @@ function isStickerGiven(r){
   return r.stickerGiven !== false;
 }
 
+/* Who can edit/toggle a given record: Admin — anything. CEO — anything (no
+   building lock, same as their create rights). Coordinator — only entries
+   in their OWN building. Delete stays admin-only everywhere else in the code
+   (deletion also renumbers every Sr No, so it stays tightly held). */
+function canEditRecord(r){
+  if(currentRole === 'admin' || currentRole === 'ceo') return true;
+  if(currentRole === 'coordinator') return r.building === currentBuilding;
+  return false;
+}
+
 function getFiltered(){
   const search = document.getElementById('searchInput').value.trim().toLowerCase();
   const building = document.getElementById('buildingFilter').value;
   const floor = document.getElementById('floorFilter').value;
   const sticker = document.getElementById('stickerFilter').value;
+  const payment = document.getElementById('paymentFilter').value;
+  const creator = document.getElementById('creatorFilter').value;
+  const dateFrom = document.getElementById('recDateFrom').value;
+  const dateTo = document.getElementById('recDateTo').value;
   return allRecords.filter(r => {
     const matchesSearch = !search ||
       (r.name||'').toLowerCase().includes(search) ||
@@ -1124,7 +1272,12 @@ function getFiltered(){
     const matchesBuilding = !building || r.building === building;
     const matchesFloor = !floor || r.floor === floor;
     const matchesSticker = !sticker || (sticker === 'given' ? isStickerGiven(r) : !isStickerGiven(r));
-    return matchesSearch && matchesBuilding && matchesFloor && matchesSticker;
+    const matchesPayment = !payment || (payment === 'unspecified' ? !r.paidBy : r.paidBy === payment);
+    const matchesCreator = !creator || r.createdByUid === creator;
+    const matchesDateFrom = !dateFrom || (r.date && r.date >= dateFrom);
+    const matchesDateTo = !dateTo || (r.date && r.date <= dateTo);
+    return matchesSearch && matchesBuilding && matchesFloor && matchesSticker
+      && matchesPayment && matchesCreator && matchesDateFrom && matchesDateTo;
   });
 }
 
@@ -1143,10 +1296,12 @@ function renderRecords(){
 
   body.innerHTML = filtered.map(r => {
     const given = isStickerGiven(r);
+    const canEdit = canEditRecord(r);
     const isAdmin = currentRole === 'admin';
-    const stickerCell = isAdmin
+    const stickerCell = canEdit
       ? `<button class="pill pillBtn ${given?'given':'notgiven'}" title="Tap to toggle" onclick="window.__toggleSticker('${r.id}')">${given?'Given':'Not Given'}</button>`
       : `<span class="pill ${given?'given':'notgiven'}">${given?'Given':'Not Given'}</span>`;
+    const editedHint = r.lastEditedByUid ? `<div class="editedHint">✎ edited by ${escapeHtml(createdByLabel({ createdByUid: r.lastEditedByUid, createdByRole: r.lastEditedByRole, building: r.building }))}</div>` : '';
     return `
     <tr>
       <td><span class="srBadge" style="width:26px;height:26px;font-size:11.5px;">${r.srNo ?? '-'}</span></td>
@@ -1158,13 +1313,13 @@ function renderRecords(){
       <td><span class="pill ${r.ownership==='Owned'?'owned':'rented'}">${r.ownership||''}</span></td>
       <td>${paidByPill(r.paidBy)}</td>
       <td>${stickerCell}</td>
-      <td class="adminOnlyCol">${escapeHtml(createdByLabel(r))}</td>
+      <td class="adminOnlyCol">${escapeHtml(createdByLabel(r))}${editedHint}</td>
       <td>${r.phone || '—'}</td>
       <td>
         <div class="rowActions">
           ${r.phone ? `<button class="miniBtn" title="WhatsApp" onclick="window.__waRow('${r.id}')">📱</button>` : ''}
           <button class="miniBtn" title="Duplicate (new vehicle, same tenant)" onclick="window.__duplicateRow('${r.id}')">⧉</button>
-          ${isAdmin ? `<button class="miniBtn" title="Edit" onclick="window.__editRow('${r.id}')">✏️</button>` : ''}
+          ${canEdit ? `<button class="miniBtn" title="Edit" onclick="window.__editRow('${r.id}')">✏️</button>` : ''}
           ${isAdmin ? `<button class="miniBtn" title="Delete" onclick="window.__deleteRow('${r.id}')">🗑</button>` : ''}
         </div>
       </td>
@@ -1219,9 +1374,8 @@ window.__waRow = (id) => {
 
 /* ---------------- Edit ---------------- */
 window.__editRow = (id) => {
-  if(currentRole !== 'admin') return;
   const r = allRecords.find(x => x.id === id);
-  if(r) populateFormForEdit(r);
+  if(r && canEditRecord(r)) populateFormForEdit(r);
 };
 
 /* ---------------- Duplicate ---------------- */
@@ -1234,15 +1388,23 @@ window.__duplicateRow = (id) => {
 
 /* Quick manual toggle for backfilling old entries that predate this field,
    or correcting a "sticker given but not yet paid" / vice-versa exception.
-   Admin-only — Firestore rules also reject this update from a coordinator. */
+   Admin/CEO anywhere, coordinators only within their own building — same
+   scope as Edit. Firestore rules enforce the same boundary server-side. */
 window.__toggleSticker = async (id) => {
-  if(currentRole !== 'admin') return;
   const r = allRecords.find(x => x.id === id);
-  if(!r) return;
+  if(!r || !canEditRecord(r)) return;
   const newVal = !isStickerGiven(r);
   try{
-    await updateDoc(doc(db, COLLECTION, id), { stickerGiven: newVal });
+    await updateDoc(doc(db, COLLECTION, id), {
+      stickerGiven: newVal,
+      lastEditedByUid: currentUid,
+      lastEditedByRole: currentRole,
+      lastEditedAt: serverTimestamp(),
+    });
+    await adjustStickersConsumed(newVal ? 1 : -1);
     r.stickerGiven = newVal;
+    r.lastEditedByUid = currentUid;
+    r.lastEditedByRole = currentRole;
     renderRecords();
     computeSummary();
     showToast(newVal ? 'Marked as sticker given' : 'Marked as sticker not given');
@@ -1333,14 +1495,29 @@ function computeSummary(){
   document.getElementById('stat_total').textContent = `₹${cashAmt + gpayAmt}`;
   document.getElementById('stat_totalCount').textContent = `${rows.length} tenant${rows.length===1?'':'s'} matched`;
 
-  // Sticker stock is a physical inventory count, so it's tallied across ALL
-  // records regardless of the Building/Floor/Date filters above.
-  const givenCount = allRecords.filter(isStickerGiven).length;
-  const notGivenCount = allRecords.length - givenCount;
-  document.getElementById('stat_stickerGiven').textContent = givenCount;
+  // Registrations by creator — respects the same filters as the payment
+  // breakdown above, so it can double as a per-entry payment check.
+  const creatorCounts = {};
+  rows.forEach(r => {
+    const label = createdByLabel(r);
+    creatorCounts[label] = (creatorCounts[label] || 0) + 1;
+  });
+  const creatorList = document.getElementById('creatorBreakdown');
+  if(creatorList){
+    const entries = Object.entries(creatorCounts).sort((a,b) => b[1]-a[1]);
+    creatorList.innerHTML = entries.length
+      ? entries.map(([label,count]) => `<div class="creatorRow"><span>${escapeHtml(label)}</span><span>${count}</span></div>`).join('')
+      : '<div class="creatorRow"><span>No entries in this range</span></div>';
+  }
+
+  // "Not Given Yet" is a live count of CURRENT records still pending
+  // handover. "Consumed" (below) is the delete-proof running total instead —
+  // see adjustStickersConsumed() for why these are deliberately different.
+  const notGivenCount = allRecords.filter(r => !isStickerGiven(r)).length;
+  document.getElementById('stat_stickerGiven').textContent = currentStickersConsumed;
   document.getElementById('stat_stickerNotGiven').textContent = notGivenCount;
   document.getElementById('stat_stock').textContent = currentStock;
-  document.getElementById('stat_stockBalance').textContent = currentStock - givenCount;
+  document.getElementById('stat_stockBalance').textContent = currentStock - currentStickersConsumed;
 }
 
 /* ---------------- Expenses (private, never exported) ---------------- */
